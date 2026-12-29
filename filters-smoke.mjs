@@ -37,7 +37,7 @@ try {
   await p.goto("http://localhost:5173/trail-log/?game=genshin", {
     timeout: 40000,
   });
-  const view = p.locator("aside select");
+  const view = p.locator(".section-list");
   const select = p.locator(".composer select");
   const check = async (g, s) =>
     p.waitForFunction(
@@ -48,11 +48,11 @@ try {
       [g, String(s)],
     );
   await check(game, section);
-  assert.equal(await view.inputValue(), "");
+  assert.equal(await view.locator(".active").innerText(), "すべてのセクション");
   await p.locator(".hot").first().waitFor();
   await select.first().selectOption("NTE");
   assert.equal(new URL(p.url()).search, "?game=genshin");
-  await view.selectOption(String(section));
+  await view.getByText("旧名称").click();
   await check(game, section);
   const url = p.url();
   assert(url.endsWith("&section=" + section));
@@ -64,7 +64,7 @@ try {
   await p.reload();
   await p.getByRole("heading", { name: "新名称" }).waitFor();
   assert.equal(p.url(), url);
-  await view.selectOption("");
+  await view.getByText("すべてのセクション").click();
   await check(game, "");
   await p.locator(".switch").getByText("画像").click();
   await p.locator("aside").getByText("NTE", { exact: true }).click();

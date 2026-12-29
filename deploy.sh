@@ -9,6 +9,7 @@ if [[ -z "$id" ]]; then
 fi
 jq --arg id "$id" '.d1_databases[0].database_id=$id' wrangler.json > wrangler.prod.json
 npx wrangler d1 execute trail-log --remote -c wrangler.prod.json --file schema.sql
+npx wrangler d1 migrations apply trail-log --remote -c wrangler.prod.json
 umask 077
 secret=$(mktemp --suffix=.json)
 trap 'rm -f "$secret"' EXIT

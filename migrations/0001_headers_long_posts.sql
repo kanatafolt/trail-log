@@ -1,0 +1,8 @@
+ALTER TABLE posts ADD COLUMN long INTEGER NOT NULL DEFAULT 0 CHECK(long IN (0,1));
+CREATE TABLE headers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game TEXT NOT NULL,
+  image TEXT NOT NULL UNIQUE,
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
+);
+CREATE INDEX headers_game ON headers(game,enabled);

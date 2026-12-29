@@ -58,3 +58,6 @@ export function search(q) {
     args,
   };
 }
+
+export const longLength = (body) =>
+  Array.from(body.normalize().replace(/\r\n?/g, "\n")).length;

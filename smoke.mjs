@@ -38,7 +38,7 @@ try {
   );
   await p.locator(".switch").getByText("投稿").click();
   await p.locator("article [title=続きを投稿]").first().click();
-  await p.locator("textarea").fill("続き");
+  await p.locator("dialog textarea").fill("続き");
   await p.locator("dialog .primary").click();
   await p.waitForSelector("article:nth-of-type(2)");
   await p.setViewportSize({ width: 390, height: 844 });

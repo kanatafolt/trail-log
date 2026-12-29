@@ -1,4 +1,4 @@
-import { games, measure, search } from "./shared.js";
+import { games, measure, search, longLength } from "./shared.js";
 const fail = (message, status = 400) => {
   throw Response.json({ error: message }, { status });
 };
@@ -6,6 +6,17 @@ const digest = async (s) =>
   new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
   );
+async function validateImage(file) {
+  if (!(file instanceof File)) fail("画像を選択してください");
+  const head = await file.slice(0, 12).text();
+  if (
+    file.size > 5242880 ||
+    file.type !== "image/webp" ||
+    !head.startsWith("RIFF") ||
+    !head.endsWith("WEBP")
+  )
+    fail("画像はWebP、各5MB以内です");
+}
 async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
   const { pathname: path, searchParams: p } = new URL(req.url);
   const method = req.method;
@@ -18,13 +29,17 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
   const candidate =
     now * 1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 1000);
   if (method === "GET") {
+    if (path === "/headers")
+      return all(
+        "SELECT game,image FROM headers WHERE enabled=1 ORDER BY id DESC",
+      );
     if (path === "/activity")
       return all(
-        "SELECT game,section,created FROM posts WHERE id IN (SELECT max(id) FROM posts GROUP BY game)",
+        "SELECT game,section,created,(SELECT section FROM posts AS recent WHERE recent.game=posts.game AND recent.section IS NOT NULL ORDER BY recent.id DESC LIMIT 1) AS recentSection FROM posts WHERE id IN (SELECT max(id) FROM posts GROUP BY game)",
       );
     if (path.startsWith("/media/")) {
       const key = path.slice(7);
-      if (!/^posts\/[0-9a-f-]{36}\.webp$/.test(key))
+      if (!/^(?:posts|headers)\/[0-9a-f-]{36}\.webp$/.test(key))
         fail("画像がありません", 404);
       const file = await MEDIA.get(key);
       if (!file) fail("画像がありません", 404);
@@ -126,6 +141,50 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
     return {};
   }
   const id = Number(path.split("/")[2]) || 0;
+  if (path === "/headers/list" && method === "POST")
+    return all("SELECT * FROM headers ORDER BY id DESC");
+  if (path === "/headers" && method === "POST") {
+    const data = await req.formData(),
+      game = data.get("game") || "",
+      file = data.get("image");
+    if (!["", ...games].includes(game)) fail("ゲームを確認してください");
+    await validateImage(file);
+    const image = "headers/" + crypto.randomUUID() + ".webp";
+    await MEDIA.put(image, file.stream(), {
+      httpMetadata: { contentType: "image/webp" },
+    });
+    try {
+      return await stmt(
+        "INSERT INTO headers(game,image) VALUES (?,?) RETURNING *",
+        game,
+        image,
+      ).first();
+    } catch (e) {
+      await MEDIA.delete(image);
+      throw e;
+    }
+  }
+  if (/^\/headers\/\d+$/.test(path) && id) {
+    if (method === "PUT") {
+      const { enabled } = await req.json();
+      if (typeof enabled !== "boolean") fail("有効状態を確認してください");
+      return (
+        (await stmt(
+          "UPDATE headers SET enabled=? WHERE id=? RETURNING *",
+          Number(enabled),
+          id,
+        ).first()) || fail("画像がありません", 404)
+      );
+    }
+    if (method === "DELETE") {
+      const row = await stmt(
+        "DELETE FROM headers WHERE id=? RETURNING image",
+        id,
+      ).first();
+      if (row) await MEDIA.delete(row.image);
+      return {};
+    }
+  }
   if (path.startsWith("/sections")) {
     if (method === "DELETE")
       return stmt("DELETE FROM sections WHERE id=?", id).run();
@@ -172,11 +231,15 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
   const game = data.get("game") || "";
   const section = Number(data.get("section")) || null;
   const thread = Number(data.get("thread")) || null;
+  const long = data.get("long") === "1";
   const files = data.getAll("images");
   if (
     files.length > 4 ||
     (!body.trim() && !files.length) ||
-    (body && (!measure(body).valid || body.length > 10000))
+    (body &&
+      (long
+        ? longLength(body) > 2000
+        : body.length > 10000 || !measure(body).valid))
   )
     fail("本文または画像数を確認してください");
   if (
@@ -206,20 +269,20 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
       if (!previous.includes(file)) fail("添付画像が無効です");
       images.push(file);
     } else {
-      const head = await file.slice(0, 12).text();
-      if (
-        file.size > 5242880 ||
-        file.type !== "image/webp" ||
-        !head.startsWith("RIFF") ||
-        !head.endsWith("WEBP")
-      )
-        fail("画像はWebP、各5MB以内です");
+      await validateImage(file);
       const name = "posts/" + crypto.randomUUID() + ".webp";
       images.push(name);
       uploads.push([name, file]);
     }
   }
-  const values = [body, game, section, JSON.stringify(images), now];
+  const values = [
+    body,
+    game,
+    section,
+    JSON.stringify(images),
+    Number(long),
+    now,
+  ];
   let result;
   try {
     for (const [name, file] of uploads)
@@ -229,13 +292,13 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
     result = await (
       id
         ? stmt(
-            "UPDATE posts SET body=?,game=?,section=?,images=?,edited=? WHERE id=? AND images=? RETURNING id",
+            "UPDATE posts SET body=?,game=?,section=?,images=?,long=?,edited=? WHERE id=? AND images=? RETURNING id",
             ...values,
             id,
             old.images,
           )
         : stmt(
-            `INSERT INTO posts(id,body,game,section,images,created,thread) VALUES (${nextId("posts")},?,?,?,?,?,?) RETURNING id`,
+            `INSERT INTO posts(id,body,game,section,images,long,created,thread) VALUES (${nextId("posts")},?,?,?,?,?,?,?) RETURNING id`,
             candidate,
             ...values,
             thread,

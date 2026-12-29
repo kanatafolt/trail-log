@@ -10,12 +10,19 @@ try {
       (r) => new URL(r.url()).pathname === path && r.status() === 200,
       { timeout: 15000 },
     );
-  const replies = Promise.all([api("/posts"), api("/sections")]);
+  const replies = Promise.all([
+    api("/posts"),
+    api("/sections"),
+    api("/headers"),
+    api("/activity"),
+  ]);
   replies.catch(() => {});
   const res = await page.goto("https://kanatafolt.github.io/trail-log/");
   console.log(res.status(), await page.title());
   assert.equal(res.status(), 200);
-  const [posts, sections] = await replies;
+  const [posts, sections, headers, activity] = await replies;
+  assert(Array.isArray(await headers.json()));
+  assert(Array.isArray(await activity.json()));
   assert(Array.isArray((await posts.json()).posts));
   assert(Array.isArray(await sections.json()));
   await page.getByText("読み込み中…").waitFor({ state: "hidden" });

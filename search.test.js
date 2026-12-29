@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { search, measure } from "./shared.js";
+import { search, measure, longLength } from "./shared.js";
 test("Twitter weights", () => {
   assert.equal(measure("あ".repeat(140)).valid, true);
   assert.equal(measure("あ".repeat(140) + "a").valid, false);
@@ -27,4 +27,9 @@ test("substring, literal wildcard, OR, exclusion, dates in JST", () => {
     "filter:images",
   ])
     assert.ok(!matches(q));
+});
+test("long posts count normalized characters without Twitter weighting", () => {
+  assert.equal(longLength("あ".repeat(1998) + "a😀"), 2000);
+  assert.equal(longLength("あ".repeat(2001)), 2001);
+  assert.equal(longLength("か\u3099\r\n"), 2);
 });
