@@ -39,3 +39,10 @@ jobs:
         id: pages
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Check public timeline, gallery and login form in Chrome
+        run: |
+          for attempt in 1 2 3; do
+            if node public-check.mjs; then exit 0; fi
+            sleep 5
+          done
+          exit 1
