@@ -27,6 +27,13 @@ try {
   assert(Array.isArray(await sections.json()));
   await page.getByText("読み込み中…").waitFor({ state: "hidden" });
   assert.equal(await page.getByRole("alert").count(), 0);
+  const icon = await page
+    .locator('link[rel="icon"]')
+    .evaluate((link) => link.href);
+  const favicon = await page.request.get(icon);
+  assert.equal(favicon.status(), 200);
+  assert.match(await favicon.text(), /lucide-mountain-snow/);
+  assert.equal(await page.locator(".screenshots").count(), 0);
   console.log("public read OK");
   const gallery = api("/posts");
   gallery.catch(() => {});

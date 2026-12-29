@@ -31,7 +31,8 @@ import { landscape } from "./landscape";
 import "./style.css";
 const base = import.meta.env.VITE_API || "/api";
 const storage = "trail-log-session";
-import { HeaderManager, Viewer, media } from "./media";
+import { Screenshots } from "./screenshots";
+import { HeaderManager, Viewer, media, fileDrop } from "./media";
 import { readRoute, route, themeFor, dateLabel } from "./journal";
 const fresh = () => ({ game: "", section: "", images: [], body: "" });
 function Badge({ game }) {
@@ -39,7 +40,7 @@ function Badge({ game }) {
   return t ? (
     <img className="badge" src={t.icon} alt="" referrerPolicy="no-referrer" />
   ) : (
-    <Gamepad2 />
+    <MountainSnow className="trail-mark" />
   );
 }
 async function request(path, method = "GET", data) {
@@ -61,7 +62,7 @@ async function request(path, method = "GET", data) {
     throw Error(json?.error || "サーバーに接続できませんでした");
   return json;
 }
-function Modal({ title, close, children }) {
+function Modal({ title, close, children, drop }) {
   const ref = useRef();
   useEffect(() => {
     ref.current.showModal();
@@ -69,6 +70,7 @@ function Modal({ title, close, children }) {
   return (
     <dialog
       ref={ref}
+      {...(drop ? fileDrop(drop) : {})}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -288,6 +290,7 @@ function App() {
           f.section || (g && mode === "game" ? latest(g)?.section : "") || "",
       }));
     }
+    view(null);
     const url = route(f);
     if (location.pathname + location.search + location.hash !== url)
       history.pushState(null, "", url);
@@ -301,6 +304,7 @@ function App() {
     window.scrollTo(0, 0);
   }
   function compose(post = {}, reply = false) {
+    view(null);
     editSpecial({
       game: post.game || "",
       section: post.section || "",
@@ -360,6 +364,25 @@ function App() {
   const size = (d) =>
     d.long ? longLength(d.body) : measure(d.body || "").weightedLength;
   const limit = (d) => (d.long ? 2000 : 280);
+  function preview(images, start) {
+    view({
+      items: images.map((image) => ({ url: image.url || media(image) })),
+      start,
+    });
+  }
+  function uploadHeaders(files) {
+    if (busy || !files.length) return;
+    run(async () => {
+      for (const file of files) {
+        const { blob } = await optimizeImage(file);
+        const data = new FormData();
+        data.append("image", blob);
+        data.append("game", game);
+        const row = await request("/headers", "POST", data);
+        setHeaders((prev) => [row, ...prev]);
+      }
+    });
+  }
   function attach(files) {
     if (busy || !files.length) return;
     run(async () => {
@@ -441,25 +464,7 @@ function App() {
   const editor = (draft) => {
     const count = size(draft);
     return (
-      <fieldset
-        disabled={busy}
-        className="editor"
-        onDragOver={(e) => {
-          if (e.dataTransfer.types.includes("Files")) {
-            e.preventDefault();
-            e.currentTarget.classList.add("dragging");
-          }
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget))
-            e.currentTarget.classList.remove("dragging");
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          e.currentTarget.classList.remove("dragging");
-          attach([...e.dataTransfer.files]);
-        }}
-      >
+      <fieldset disabled={busy} className="editor" {...fileDrop(attach)}>
         <div className="row categories">
           {gameSelect(draft)}
           <select
@@ -504,17 +509,31 @@ function App() {
         />
         <div className="previews">
           {draft.images.map((img, i) => (
-            <button
-              title="画像を外す"
-              key={i}
-              onClick={() => {
-                if (img.url) URL.revokeObjectURL(img.url);
-                change({ images: draft.images.filter((_, j) => i !== j) });
-              }}
-            >
-              <img className="thumb" src={img.url || media(img)} />
-              <X size={14} />
-            </button>
+            <div className="attachment" key={i}>
+              <button
+                type="button"
+                title="添付画像を拡大"
+                onClick={() => preview(draft.images, i)}
+              >
+                <img
+                  className="thumb"
+                  src={img.url || media(img)}
+                  alt={"添付画像 " + (i + 1)}
+                />
+              </button>
+              <button
+                type="button"
+                className="remove"
+                aria-label="画像を外す"
+                title="画像を外す"
+                onClick={() => {
+                  if (img.url) URL.revokeObjectURL(img.url);
+                  change({ images: draft.images.filter((_, j) => i !== j) });
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
           ))}
         </div>
         <div className="line">
@@ -558,9 +577,134 @@ function App() {
             {busy ? "処理中…" : draft.id ? "保存" : "投稿"}
           </button>
         </div>
+        <Screenshots
+          key={draft.game}
+          game={draft.game}
+          attach={attach}
+          full={draft.images.length >= 4}
+          preview={preview}
+        />
       </fieldset>
     );
   };
+  function renderPost(post, inViewer = false) {
+    const menuKey = (inViewer ? "viewer" : "feed") + post.id;
+    function detail() {
+      view(null);
+      grid(false);
+      location.hash = post.id;
+    }
+    return (
+      <article
+        key={post.id}
+        id={inViewer ? undefined : "entry-" + post.id}
+        style={{ "--stripe": themeFor(post.game)?.color }}
+        aria-label={post.game || "Trail Log"}
+      >
+        <button
+          className="dots"
+          aria-label="投稿メニュー"
+          aria-expanded={actions === menuKey}
+          onClick={(e) => {
+            e.stopPropagation();
+            menuFor(actions === menuKey ? null : menuKey);
+          }}
+        >
+          <Ellipsis />
+        </button>
+        {actions === menuKey && (
+          <div className="actions">
+            <button onClick={detail}>
+              <MessagesSquare />
+              詳細
+            </button>
+            {admin && (
+              <>
+                <button onClick={() => compose(post, true)}>
+                  <Plus />
+                  続ける
+                </button>
+                <button title="編集" onClick={() => compose(post)}>
+                  <PenLine />
+                  編集
+                </button>
+                <button
+                  title="削除"
+                  onClick={() => {
+                    if (confirm("この投稿を削除しますか？"))
+                      run(async () => {
+                        await request("/posts/" + post.id, "DELETE");
+                        view(null);
+                        update();
+                      });
+                  }}
+                >
+                  <Trash2 />
+                  削除
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="row meta">
+          <button onClick={() => choose({ game: post.game }, true)}>
+            <Badge game={post.game} />
+            {post.game || "Trail Log"}
+          </button>
+          {post.section && (
+            <button
+              className="chip"
+              onClick={() =>
+                choose({ game: post.game, section: post.section }, true)
+              }
+            >
+              <BookOpen />
+              {secName(post.section)}
+            </button>
+          )}
+        </div>
+        <p>
+          {post.body.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
+            i % 2 ? (
+              <a href={part} key={i} target="_blank" rel="noreferrer">
+                {part}
+              </a>
+            ) : (
+              part
+            ),
+          )}
+        </p>
+        {!inViewer && (
+          <div className={"photos n" + post.images.length}>
+            {post.images.map((_, i) => imageButton(post, i))}
+          </div>
+        )}
+        <footer>
+          <button title="詳細" onClick={detail}>
+            <time
+              dateTime={new Date(post.created).toISOString()}
+              title={dateLabel(post.created, now, true)}
+            >
+              {dateLabel(post.created, now, !!thread)}
+              {post.edited ? " · 編集済み" : ""}
+            </time>
+          </button>
+          {(post.thread || post.replies > 0) && (
+            <button title="スレッド" onClick={detail}>
+              <MessagesSquare />
+              {post.replies}
+            </button>
+          )}
+          {admin && (
+            <button title="続きを投稿" onClick={() => compose(post, true)}>
+              <Plus />
+            </button>
+          )}
+        </footer>
+      </article>
+    );
+  }
   const feedback = error && <p role="alert">{error}</p>;
   return (
     <>
@@ -742,10 +886,11 @@ function App() {
               {admin && (
                 <button
                   className="manage-header"
+                  title="ヘッダー管理"
+                  aria-label="ヘッダー管理"
                   onClick={() => show("headers")}
                 >
                   <ImagePlus />
-                  ヘッダー管理
                 </button>
               )}
             </div>
@@ -844,128 +989,7 @@ function App() {
               )}
             </div>
           ) : (
-            posts.map((post) => (
-              <article
-                key={post.id}
-                id={"entry-" + post.id}
-                style={{ "--stripe": themeFor(post.game)?.color }}
-                aria-label={post.game || "投稿"}
-              >
-                <button
-                  className="dots"
-                  aria-label="投稿メニュー"
-                  aria-expanded={actions === post.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    menuFor(actions === post.id ? null : post.id);
-                  }}
-                >
-                  <Ellipsis />
-                </button>
-                {actions === post.id && (
-                  <div className="actions">
-                    <button onClick={() => (location.hash = post.id)}>
-                      <MessagesSquare />
-                      詳細
-                    </button>
-                    {admin && (
-                      <>
-                        <button onClick={() => compose(post, true)}>
-                          <Plus />
-                          続ける
-                        </button>
-                        <button title="編集" onClick={() => compose(post)}>
-                          <PenLine />
-                          編集
-                        </button>
-                        <button
-                          title="削除"
-                          onClick={() => {
-                            if (confirm("この投稿を削除しますか？"))
-                              run(async () => {
-                                await request("/posts/" + post.id, "DELETE");
-                                update();
-                              });
-                          }}
-                        >
-                          <Trash2 />
-                          削除
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-                {(post.game || post.section) && (
-                  <div className="row meta">
-                    {post.game && (
-                      <button onClick={() => choose({ game: post.game }, true)}>
-                        <Badge game={post.game} />
-                        {post.game}
-                      </button>
-                    )}
-                    {post.section && (
-                      <button
-                        className="chip"
-                        onClick={() =>
-                          choose(
-                            { game: post.game, section: post.section },
-                            true,
-                          )
-                        }
-                      >
-                        <BookOpen />
-                        {secName(post.section)}
-                      </button>
-                    )}
-                  </div>
-                )}
-                <p>
-                  {post.body.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
-                    i % 2 ? (
-                      <a href={part} key={i} target="_blank" rel="noreferrer">
-                        {part}
-                      </a>
-                    ) : (
-                      part
-                    ),
-                  )}
-                </p>
-                <div className={"photos n" + post.images.length}>
-                  {post.images.map((_, i) => imageButton(post, i))}
-                </div>
-                <footer>
-                  <button
-                    title="詳細"
-                    onClick={() => (location.hash = post.id)}
-                  >
-                    <time
-                      dateTime={new Date(post.created).toISOString()}
-                      title={dateLabel(post.created, now, true)}
-                    >
-                      {dateLabel(post.created, now, !!thread)}
-                      {post.edited ? " · 編集済み" : ""}
-                    </time>
-                  </button>
-                  {(post.thread || post.replies > 0) && (
-                    <button
-                      title="スレッド"
-                      onClick={() => (location.hash = post.id)}
-                    >
-                      <MessagesSquare />
-                      {post.replies}
-                    </button>
-                  )}
-                  {admin && (
-                    <button
-                      title="続きを投稿"
-                      onClick={() => compose(post, true)}
-                    >
-                      <Plus />
-                    </button>
-                  )}
-                </footer>
-              </article>
-            ))
+            posts.map((post) => renderPost(post))
           )}
           {loading ? (
             <p>読み込み中…</p>
@@ -994,11 +1018,20 @@ function App() {
             }[modal]
           }
           close={close}
+          drop={modal === "headers" ? uploadHeaders : null}
         >
           {feedback}
           {modal === "headers" && (
             <HeaderManager
-              {...{ game, headers, setHeaders, request, run, busy }}
+              {...{
+                game,
+                headers,
+                setHeaders,
+                request,
+                run,
+                busy,
+                add: uploadHeaders,
+              }}
             />
           )}
           {modal === "login" && (
@@ -1139,15 +1172,7 @@ function App() {
         </Modal>
       )}
       {zoom && (
-        <Viewer
-          {...zoom}
-          onClose={() => view(null)}
-          onOpen={(post) => {
-            grid(false);
-            location.hash = post.id;
-            view(null);
-          }}
-        />
+        <Viewer {...zoom} onClose={() => view(null)} renderPost={renderPost} />
       )}
     </>
   );

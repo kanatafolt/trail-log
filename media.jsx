@@ -1,6 +1,24 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ImagePlus, Trash2, X } from "lucide-react";
-import { optimizeImage } from "./vendor/image";
+export function fileDrop(add) {
+  return {
+    onDragOver(e) {
+      if (e.dataTransfer.types.includes("Files")) {
+        e.preventDefault();
+        e.currentTarget.classList.add("dragging");
+      }
+    },
+    onDragLeave(e) {
+      if (!e.currentTarget.contains(e.relatedTarget))
+        e.currentTarget.classList.remove("dragging");
+    },
+    onDrop(e) {
+      e.preventDefault();
+      e.currentTarget.classList.remove("dragging");
+      add([...e.dataTransfer.files]);
+    },
+  };
+}
 export const media = (k) =>
   (import.meta.env.VITE_API || "/api") + "/media/" + k;
 
@@ -11,20 +29,9 @@ export function HeaderManager({
   request,
   run,
   busy,
+  add,
 }) {
   const rows = headers.filter((h) => h.game === game);
-  function add(files) {
-    run(async () => {
-      for (const file of files) {
-        const { blob } = await optimizeImage(file);
-        const data = new FormData();
-        data.append("image", blob);
-        data.append("game", game);
-        const row = await request("/headers", "POST", data);
-        setHeaders((prev) => [row, ...prev]);
-      }
-    });
-  }
   return (
     <>
       <strong>{game || "すべての投稿"}</strong>
@@ -33,7 +40,7 @@ export function HeaderManager({
       </small>
       <label className="primary upload">
         <ImagePlus />
-        {busy ? "処理中…" : "画像を追加"}
+        {busy ? "処理中…" : "画像を選択、またはドロップ"}
         <input
           hidden
           type="file"
@@ -87,11 +94,11 @@ export function HeaderManager({
   );
 }
 
-export function Viewer({ items, start, onClose, onOpen }) {
+export function Viewer({ items, start, onClose, renderPost }) {
   const [index, select] = useState(start);
   const ref = useRef(),
     lastWheel = useRef(0);
-  const { post, src } = items[index];
+  const { post, src, url } = items[index];
   function step(n) {
     select((i) => Math.max(0, Math.min(items.length - 1, i + n)));
   }
@@ -113,7 +120,7 @@ export function Viewer({ items, start, onClose, onOpen }) {
   }, []);
   return (
     <dialog
-      className="viewer"
+      className={post ? "viewer" : "viewer image-only"}
       aria-label="画像プレビュー"
       ref={ref}
       onCancel={onClose}
@@ -127,8 +134,35 @@ export function Viewer({ items, start, onClose, onOpen }) {
         if (e.target === ref.current) onClose();
       }}
     >
-      <div className="stage">
-        <img key={src} src={media(src)} alt={"投稿画像 " + (index + 1)} />
+      <div
+        className="stage"
+        onClick={(e) => {
+          const el = e.target;
+          if (el === e.currentTarget) {
+            onClose();
+            return;
+          }
+          if (el.tagName !== "IMG" || !el.naturalWidth) return;
+          // object-fit: contain leaves letterboxing inside the image element.
+          const rect = el.getBoundingClientRect();
+          const scale = Math.min(
+            rect.width / el.naturalWidth,
+            rect.height / el.naturalHeight,
+          );
+          const dx = Math.abs(e.clientX - rect.left - rect.width / 2);
+          const dy = Math.abs(e.clientY - rect.top - rect.height / 2);
+          if (
+            dx > (scale * el.naturalWidth) / 2 ||
+            dy > (scale * el.naturalHeight) / 2
+          )
+            onClose();
+        }}
+      >
+        <img
+          key={url || src}
+          src={url || media(src)}
+          alt={"画像 " + (index + 1)}
+        />
         {items.length > 1 && (
           <>
             <button
@@ -151,12 +185,11 @@ export function Viewer({ items, start, onClose, onOpen }) {
           </>
         )}
       </div>
-      <div className="caption" key={post.id}>
-        <p>{post.body}</p>
-        <button className="outline" onClick={() => onOpen(post)}>
-          投稿を開く
-        </button>
-      </div>
+      {post && (
+        <div className="caption" key={post.id}>
+          {renderPost(post, true)}
+        </div>
+      )}
       <button className="dismiss" aria-label="閉じる" onClick={onClose}>
         <X />
       </button>

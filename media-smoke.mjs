@@ -49,7 +49,23 @@ try {
   }));
   for (const image of images.slice(0, 2)) {
     const saved = wait("/headers");
-    await p.locator("dialog input[type=file]").setInputFiles(image);
+    if (headers.length)
+      await p.locator("dialog input[type=file]").setInputFiles(image);
+    else
+      await p.locator("dialog .panel").evaluate(async (el, data) => {
+        const blob = await (
+          await fetch("data:image/png;base64," + data)
+        ).blob();
+        const dt = new DataTransfer();
+        dt.items.add(new File([blob], "header.png", { type: "image/png" }));
+        el.dispatchEvent(
+          new DragEvent("drop", {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: dt,
+          }),
+        );
+      }, files[0]);
     const row = await (await saved).json();
     assert(row.image?.endsWith(".webp"), JSON.stringify(row));
     headers.push(row);
@@ -127,6 +143,14 @@ try {
       left.width < left.height,
   );
   await tiles.first().click();
+  await p.locator(".caption .trail-mark").waitFor();
+  assert.equal(await p.locator(".caption .meta").innerText(), "Trail Log");
+  await p.locator(".caption .dots").click();
+  await p.locator(".caption [title=編集]").waitFor();
+  await p.locator(".stage img").click();
+  await p.locator(".stage img").click({ position: { x: 3, y: 15 } });
+  await p.locator(".viewer").waitFor({ state: "detached" });
+  await tiles.first().click();
   await p.locator("[aria-label=次の画像]").click();
   await p.locator(".stage span").getByText("2 / 3").waitFor();
   await p.locator(".stage").dispatchEvent("wheel", { deltaY: 100 });
@@ -140,7 +164,10 @@ try {
   );
   await p.setViewportSize({ width: 390, height: 844 });
   assert(await p.locator(".viewer").evaluate((el) => el.scrollWidth <= 390));
-  await p.keyboard.press("Escape");
+  await p.locator(".caption time").click();
+  await p.waitForURL("**/#" + posts[0]);
+  await p.locator(".viewer").waitFor({ state: "detached" });
+  await p.goBack();
   await p.locator(".switch").getByText("投稿").click();
   await area.fill("残す下書き");
   await p.locator("#entry-" + posts[0] + " .dots").click();

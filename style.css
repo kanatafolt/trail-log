@@ -781,8 +781,7 @@ html {
   right: 14px;
   bottom: 12px;
   font-size: 13px;
-  padding: 7px 13px;
-  gap: 6px;
+  padding: 10px;
 }
 .manage-header svg {
   width: 16px;
@@ -872,7 +871,7 @@ html {
   overflow: hidden;
   background: var(--soft);
 }
-.previews button:only-child {
+.previews .attachment:only-child {
   grid-column: 1/-1;
 }
 .previews .thumb {
@@ -880,10 +879,10 @@ html {
   height: clamp(120px, 17vw, 195px);
   object-fit: contain;
 }
-.previews button:only-child .thumb {
+.previews .attachment:only-child .thumb {
   height: clamp(145px, 26vw, 270px);
 }
-.previews svg {
+.previews .remove {
   position: absolute;
   top: 6px;
   right: 6px;
@@ -967,7 +966,7 @@ html {
   right: 10px;
 }
 .caption {
-  padding: 60px 20px 20px;
+  padding: 14px 12px;
   overflow: auto;
   overscroll-behavior: contain;
   min-width: 0;
@@ -976,9 +975,35 @@ html {
   margin: 0 0 18px;
   line-height: 1.7;
 }
-.caption button {
-  width: 100%;
+.caption article {
+  margin: 0;
+  padding: 10px 12px 8px;
+  border-radius: 10px;
 }
+.caption article p {
+  margin: 0 0 10px;
+}
+.caption article .meta {
+  gap: 7px;
+}
+.caption .meta button {
+  overflow-wrap: anywhere;
+}
+.caption article:has(.actions) {
+  min-height: 224px;
+}
+.viewer:not(.image-only) .dismiss {
+  left: 10px;
+  right: auto;
+}
+.viewer.image-only[open] {
+  grid-template-columns: 100%;
+  grid-template-rows: 100%;
+}
+.stage span {
+  pointer-events: none;
+}
+
 @media (max-width: 700px) {
   .viewer[open] {
     width: 100vw;
@@ -1018,4 +1043,108 @@ html {
 
 .editor textarea.long {
   min-height: clamp(170px, 30vh, 310px);
+}
+article .meta .trail-mark {
+  width: 27px;
+  height: 27px;
+  stroke-width: 2.4;
+  color: var(--accent);
+}
+dialog.dragging .panel {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
+  background: var(--tint);
+}
+.attachment,
+.shot {
+  min-width: 0;
+  position: relative;
+}
+.attachment button:first-child,
+.shot button:first-child {
+  width: 100%;
+  cursor: zoom-in;
+}
+.previews .remove:hover {
+  background: #a02336;
+  color: white;
+}
+.previews .remove svg {
+  width: 17px;
+  height: 17px;
+}
+.screenshots {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--edge);
+  padding-top: 7px;
+}
+.screenshots .tools {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.screenshots .tools button {
+  font-size: 13px;
+  color: var(--sub);
+  padding: 5px 7px;
+  gap: 7px;
+}
+.screenshots .tools button:hover {
+  color: var(--accent);
+  background: var(--tint);
+}
+.screenshots .tools button:first-child {
+  margin-right: auto;
+  flex-shrink: 1;
+  padding-left: 1px;
+}
+.screenshots .tools span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screenshots svg {
+  width: 17px;
+  height: 17px;
+}
+.reel {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sub) transparent;
+  padding-bottom: 5px;
+}
+.shot {
+  flex: 0 0 clamp(105px, 19%, 155px);
+}
+.shot button:first-child {
+  aspect-ratio: 16/10;
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 0;
+  overflow: hidden;
+}
+.shot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.shot .pin {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  border-radius: 50%;
+  background: #14152dd9;
+  color: #fff;
+  border: 1px solid #ffffffa8;
+  padding: 4px;
+}
+.shot .pin:hover {
+  background: var(--accent);
+  color: var(--paper);
 }
