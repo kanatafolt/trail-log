@@ -7,8 +7,9 @@ const b = await chromium.launch({
 try {
   const p = await b.newPage({ viewport: { width: 1280, height: 900 } });
   p.on("pageerror", (e) => console.error(e));
-  p.setDefaultTimeout(5000);
+  p.setDefaultTimeout(15000);
   const click = (t) => p.getByText(t, { exact: true }).first().click();
+  await p.route("https://**", (r) => r.abort());
   await p.goto("http://localhost:5173/trail-log/");
   await p.waitForTimeout(1000);
   console.log((await p.locator("body").innerText()).slice(-160));
@@ -35,20 +36,22 @@ try {
   await p.waitForFunction(
     () => document.querySelector(".gallery img")?.naturalWidth > 0,
   );
-  await click("投稿");
-  await click("続ける");
+  await p.locator(".switch").getByText("投稿").click();
+  await p.locator("article [title=続きを投稿]").first().click();
   await p.locator("textarea").fill("続き");
   await p.locator("dialog .primary").click();
   await p.waitForSelector("article:nth-of-type(2)");
   await p.setViewportSize({ width: 390, height: 844 });
   await p.screenshot({ path: ".wrangler/mobile.png" });
   assert(await p.evaluate(() => document.body.scrollWidth <= 390));
+  await p.locator(".dots").last().click();
   await p.locator("article [title=編集]").last().click();
-  await p.locator("textarea").fill("編集後");
+  await p.locator("dialog textarea").fill("編集後");
   await click("保存");
   await p.getByText("編集後", { exact: true }).waitFor();
   p.on("dialog", (d) => d.accept());
   for (const count of [2, 1]) {
+    await p.locator(".dots").last().click();
     await p.locator("article [title=削除]").last().click();
     await p.waitForFunction(
       (n) => document.querySelectorAll("article").length === n,

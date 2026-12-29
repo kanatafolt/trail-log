@@ -521,3 +521,256 @@ dialog:has(.full) {
     font-size: 16px;
   }
 }
+.themed {
+  --accent: color-mix(in srgb, var(--game) 61%, #101325);
+  --tint: color-mix(in srgb, var(--game) 15%, var(--paper));
+  --bg: color-mix(in srgb, var(--game) 5%, #fafbfc);
+  --soft: color-mix(in srgb, var(--game) 8%, var(--paper));
+  --edge: color-mix(in srgb, var(--game) 12%, #e4e6ea);
+  --cta: var(--accent);
+}
+.themed[data-theme="dark"] {
+  --accent: color-mix(in srgb, var(--game) 55%, white);
+  --bg: color-mix(in srgb, var(--game) 6%, #10121a);
+  --paper: color-mix(in srgb, var(--game) 6%, #191c28);
+  --edge: color-mix(in srgb, var(--game) 11%, #2c3040);
+  --cta: color-mix(in srgb, var(--game) 63%, #111525);
+}
+.themed .primary {
+  background: var(--cta);
+}
+.primary:hover {
+  filter: brightness(1.12);
+}
+.bar .search {
+  flex: 1;
+  max-width: 510px;
+  margin: 0 18px;
+  padding: 2px 6px;
+  border-radius: 24px;
+  background: var(--soft);
+}
+.bar .search input {
+  background: transparent;
+}
+.key-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 38%;
+}
+.key-art:after {
+  display: none;
+}
+.key-art {
+  background: var(--tint);
+  height: clamp(180px, 21vw, 248px);
+}
+aside button {
+  justify-content: flex-start;
+  padding: 8px 6px;
+}
+aside .badge {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+}
+aside button span {
+  min-width: 0;
+  line-height: 1.4;
+  text-align: left;
+}
+.hot {
+  margin-left: auto;
+  letter-spacing: 0.04em;
+  font-size: 10px;
+  color: #ce4727;
+  background: #ffede5;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-weight: 800;
+}
+[data-theme="dark"] .hot {
+  background: #47282a;
+  color: #ffab88;
+}
+.editor {
+  min-width: 0;
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.composer {
+  background: var(--paper);
+  margin-top: 14px;
+  border: 1px solid var(--edge);
+  padding: 14px 18px 12px;
+  border-radius: 16px;
+}
+.composer:focus-within {
+  border-color: var(--accent);
+}
+.categories select {
+  padding: 6px 8px;
+  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+}
+.categories button {
+  padding: 5px;
+  color: var(--accent);
+}
+.editor .row:empty {
+  display: none;
+}
+.editor .row:not(.categories) {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.editor .row:not(.categories) button {
+  padding: 2px;
+}
+.editor .line small {
+  margin-left: auto;
+}
+.editor .line {
+  border-top: 1px solid var(--edge);
+  padding-top: 9px;
+  font-size: 14px;
+}
+.editor .primary {
+  padding: 7px 16px;
+  border-radius: 22px;
+}
+.composer textarea {
+  border: 0;
+  min-height: 60px;
+  resize: vertical;
+  outline: none;
+  padding: 4px;
+  line-height: 1.5;
+}
+[role="status"] {
+  font-size: 13px;
+  color: var(--accent);
+  margin: 5px;
+}
+article {
+  position: relative;
+  border-left: 4px solid var(--stripe, var(--edge));
+  border-radius: 12px;
+  padding: 11px 15px 5px;
+  margin: 7px 0;
+}
+article p {
+  margin: 0 28px 3px 0;
+  line-height: 1.5;
+}
+article p:empty {
+  display: none;
+}
+article .photos:not(:empty) {
+  margin: 8px 0;
+}
+article p:empty + .photos {
+  margin: 0 30px 6px 0;
+}
+article .meta {
+  margin: 0 28px 8px 0;
+}
+article .meta button {
+  white-space: normal;
+  max-width: 100%;
+  text-align: left;
+  margin: 0;
+  font-size: 13px;
+}
+article .meta .chip {
+  padding: 3px 7px;
+}
+article .meta svg {
+  width: 15px;
+}
+footer {
+  margin: 0;
+  gap: 4px;
+}
+footer button {
+  padding: 3px 5px;
+}
+footer time {
+  font-size: 12px;
+  font-weight: 400;
+}
+.dots {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  padding: 5px;
+  color: var(--sub);
+}
+.actions {
+  position: absolute;
+  top: 34px;
+  right: 10px;
+  background: var(--paper);
+  box-shadow: 0 6px 24px #14112026;
+  border: 1px solid var(--edge);
+  padding: 4px;
+  border-radius: 12px;
+  z-index: 3;
+}
+.actions button {
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 14px;
+  padding: 8px 16px;
+}
+.actions button:last-child[title="削除"] {
+  color: #d55353;
+}
+.actions svg {
+  width: 16px;
+}
+.panel .line span {
+  margin-right: auto;
+  min-width: 0;
+}
+@media (max-width: 650px) {
+  .bar {
+    height: auto;
+    flex-wrap: wrap;
+    padding-top: 9px;
+    padding-bottom: 10px;
+  }
+  .bar .search {
+    flex: 1 0 100%;
+    order: 3;
+    max-width: none;
+    margin: 3px 0 0;
+    padding: 0 5px;
+  }
+  .bar .search input {
+    padding: 7px;
+  }
+  .composer {
+    padding: 10px;
+  }
+  .categories {
+    gap: 5px;
+  }
+  .categories select {
+    padding: 7px 2px;
+    font-size: 13px;
+  }
+  .key-art {
+    height: clamp(138px, 41vw, 205px);
+  }
+  .write {
+    bottom: 15px;
+    padding: 11px 17px;
+  }
+}

@@ -12,7 +12,16 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
   const stmt = (sql, ...args) => DB.prepare(sql).bind(...args);
   const all = async (...a) => (await stmt(...a).all()).results;
   const now = Date.now();
+  // Keep time order for keyset pagination. The high-water mark survives deletes.
+  const nextId = (table) =>
+    `max(coalesce((SELECT seq FROM sqlite_sequence WHERE name='${table}'),0)+1, ?)`;
+  const candidate =
+    now * 1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 1000);
   if (method === "GET") {
+    if (path === "/activity")
+      return all(
+        "SELECT game,section,created FROM posts WHERE id IN (SELECT max(id) FROM posts GROUP BY game)",
+      );
     if (path.startsWith("/media/")) {
       const key = path.slice(7);
       if (!/^posts\/[0-9a-f-]{36}\.webp$/.test(key))
@@ -45,9 +54,11 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
           {
             before: "id < ?",
             after: "id > ?",
-            thread: "coalesce(thread,id) = ?",
+            thread:
+              "coalesce(thread,id) = coalesce((SELECT thread FROM posts WHERE id=?),?)",
           }[key] || key + " = ?",
         );
+        if (key === "thread") args.push(Number(v) || 0);
         args.push(key === "game" ? v : Number(v) || 0);
       }
       if (p.get("media")) where.push("images!='[]'");
@@ -118,12 +129,25 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
   if (path.startsWith("/sections")) {
     if (method === "DELETE")
       return stmt("DELETE FROM sections WHERE id=?", id).run();
+    if (method === "PUT" && id) {
+      const { name } = await req.json();
+      if (typeof name !== "string" || !name.trim() || name.length > 150)
+        fail("セクション名を確認してください");
+      const row = await stmt(
+        "UPDATE OR IGNORE sections SET name=? WHERE id=? RETURNING *",
+        name.trim(),
+        id,
+      ).first();
+      if (!row) fail("同じ名前があるか、セクションが削除されています", 409);
+      return row;
+    }
     if (method === "POST") {
       const { name, game } = await req.json();
       if (!name?.trim() || name.length > 150 || !["", ...games].includes(game))
         fail("セクション名またはゲームを確認してください");
       return stmt(
-        "INSERT INTO sections(game,name) VALUES (?,?) ON CONFLICT(game,name) DO UPDATE SET name=excluded.name RETURNING *",
+        `INSERT INTO sections(id,game,name) VALUES (${nextId("sections")},?,?) ON CONFLICT(game,name) DO UPDATE SET name=excluded.name RETURNING *`,
+        candidate,
         game,
         name.trim(),
       ).first();
@@ -211,7 +235,8 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
             old.images,
           )
         : stmt(
-            "INSERT INTO posts(body,game,section,images,created,thread) VALUES (?,?,?,?,?,?) RETURNING id",
+            `INSERT INTO posts(id,body,game,section,images,created,thread) VALUES (${nextId("posts")},?,?,?,?,?,?) RETURNING id`,
+            candidate,
             ...values,
             thread,
           )

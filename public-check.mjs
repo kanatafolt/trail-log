@@ -28,6 +28,35 @@ try {
   await page.getByText("ログイン", { exact: true }).click();
   await page.locator("input[type=password]").waitFor();
   console.log("gallery and login form OK");
+  await page.locator('dialog [aria-label="閉じる"]').click();
+  const buttons = page.locator("aside button:has(img)");
+  assert.equal(await buttons.count(), 7);
+  const broken = [];
+  for (const button of await buttons.all()) {
+    const title = await button.locator("span").innerText();
+    await button.click();
+    await page.locator(".key-art img").waitFor();
+    await page
+      .locator(".switch .selected")
+      .getByText("投稿", { exact: true })
+      .waitFor();
+    for (const locator of [
+      button.locator("img"),
+      page.locator(".key-art img"),
+    ]) {
+      const ok = await locator.evaluate(async (img) => {
+        try {
+          await img.decode();
+          return img.naturalWidth > 0;
+        } catch {
+          return false;
+        }
+      });
+      if (!ok) broken.push(title + " " + (await locator.getAttribute("src")));
+    }
+  }
+  if (broken.length) console.log("::error::" + broken.join(" | "));
+  assert.deepEqual(broken, []);
 } finally {
   await b.close();
 }

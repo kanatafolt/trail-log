@@ -1,0 +1,44 @@
+[
+  {
+    "slug": "genshin",
+    "color": "#19b296",
+    "icon": "https://play-lh.googleusercontent.com/YQqyKaXX-63krqsfIzUEJWUWLINxcb5tbS6QVySdxbS7eZV7YB2dUjUvX27xA0TIGtfxQ5v-tQjwlT5tTB-O=s128",
+    "banner": "https://upload-static.hoyoverse.com/hk4e/upload/fb/common.jpg"
+  },
+  {
+    "slug": "star-rail",
+    "color": "#7367da",
+    "icon": "https://play-lh.googleusercontent.com/aWrGocSA7hEuk1qAPe7L4T57LvLKrwwH26cK2_LOqxRQMQX7j3uHYojC-EKWgYEV2PdrmE0ahqvvhLhXrAGk6Q=s128",
+    "banner": "https://fastcdn.hoyoverse.com/mi18n/hkrpg_global/m20261207hy2iaujbpc/upload/9e413f617c7ff9ab6b1bbc9a9cebb1b6_5670617851752744127.jpg"
+  },
+  {
+    "slug": "zzz",
+    "color": "#ff791c",
+    "icon": "https://play-lh.googleusercontent.com/N8j-t_IXvDvqFzN3U_19OJPIyAHHgljwVa7TMyCYpdRXRykalU3HKq9u9oPnzDXEkUOX1yyuX16yuWNDrUC_Uw=s128",
+    "banner": "https://fastcdn.hoyoverse.com/mi18n/nap_global/m20261104hy3hysf0g0/upload/2d1f6fc122916dc76c837becd1f2a375_3843709038330126009.jpg"
+  },
+  {
+    "slug": "endfield",
+    "color": "#d4c600",
+    "icon": "https://play-lh.googleusercontent.com/l6FVNa293RykBWy88TqEhUakIcGSC8bRygSnKOBgztln48JX-WzMWnrBAETrKZsxDNC4HhwCsvfle_UI7rBE=s128",
+    "banner": "https://web-static.hg-cdn.com/endfield/official-v4/_next/static/media/share-oversea.6f430b84.jpg"
+  },
+  {
+    "slug": "nte",
+    "color": "#008eef",
+    "icon": "https://play-lh.googleusercontent.com/TGl3DdDbi4hty6ooOhEvv_2s5tkpGLbL6derP8y5hK-_Bw--Ve375b08ba9HHQ9ueRpoQ9oye1T_T24BJriLUmw=s128",
+    "banner": "https://nte.perfectworld.com/public/images/share.jpg"
+  },
+  {
+    "slug": "azur-promilia",
+    "color": "#ee76a8",
+    "icon": "https://play-lh.googleusercontent.com/RxmRIKj3k64O7OP37cj0yNI6rKJuxuxomEok5vmOit8Te61BxSEqYCik8ZqK06OgGxlPRPvfesniIJllX_7Q=s128",
+    "banner": "https://webusstatic.yo-star.com/azurpromilia-jp/azurpromilia-jp-official-2026/prod/azurpromiliajpofficial2026/assets/poster-DGAu94FG.jpg"
+  },
+  {
+    "slug": "silver-palace",
+    "color": "#8296b8",
+    "icon": "https://play-lh.googleusercontent.com/MtgEUppacG78tdQOmd8BfkKCNmK0XsMjO1BNU-cD4hfbbBU1vnfK0Iqieblr8n6eHoG4Ipmls4pUrL1_rQFxYw=s128",
+    "banner": "https://s.elementagames.com/uploads/file/20261212/6fae7887ce80e3f953580af4b50520c5.jpg"
+  }
+]

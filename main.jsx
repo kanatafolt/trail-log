@@ -19,13 +19,7 @@ import {
   MessagesSquare,
   ChevronLeft,
   Menu,
-  Sparkles,
-  Orbit,
-  Zap,
-  Box,
-  Radio,
-  Flower2,
-  Castle,
+  Ellipsis,
   Feather,
   ImagePlus,
   Send,
@@ -38,23 +32,14 @@ import "./style.css";
 const base = import.meta.env.VITE_API || "/api";
 const storage = "trail-log-session";
 const media = (k) => base + "/media/" + k;
-const icons = [Sparkles, Orbit, Zap, Box, Radio, Flower2, Castle];
-const colors = [
-  "#279b9d",
-  "#6564cd",
-  "#e28b21",
-  "#89972b",
-  "#418fda",
-  "#d57294",
-  "#8a82af",
-];
+import { readRoute, route, themeFor, dateLabel } from "./journal";
+const fresh = () => ({ game: "", section: "", images: [], body: "" });
 function Badge({ game }) {
-  const i = games.indexOf(game),
-    Icon = icons[i] || Gamepad2;
-  return (
-    <span className="badge" style={{ "--color": colors[i] || "#7961d7" }}>
-      <Icon size={17} />
-    </span>
+  const t = themeFor(game);
+  return t ? (
+    <img className="badge" src={t.icon} alt="" referrerPolicy="no-referrer" />
+  ) : (
+    <Gamepad2 />
   );
 }
 async function request(path, method = "GET", data) {
@@ -112,10 +97,15 @@ function App() {
     [busy, setBusy] = state(false),
     [error, warn] = state("");
   const [sections, setSections] = state([]),
-    [draft, edit] = state({}),
+    [special, editSpecial] = state(fresh),
+    [inline, editInline] = state(fresh),
+    [activity, setActivity] = state([]),
+    [now, tick] = state(Date.now),
+    [notice, notify] = state(""),
+    [actions, menuFor] = state(null),
     [gallery, grid] = state(false),
     [zoom, view] = state(null);
-  const [filter, setFilter] = state({}),
+  const [filter, setFilter] = state(readRoute),
     [input, type] = state(""),
     [menu, toggle] = state(false);
   const [thread, open] = state(location.hash.slice(1)),
@@ -126,8 +116,50 @@ function App() {
   const [version, refresh] = state(0);
   const game = filter.game || "",
     section = filter.section || "";
+  const separate = modal === "manage" || modal === "post";
+  const edit = separate ? editSpecial : editInline;
+  const draft = separate ? special : inline;
+  const visual = themeFor(game);
+  const latest = (g) => activity.find((a) => a.game === g);
+  const currentSection = sections.find((s) => s.id == section);
+  const [follow, setFollow] = state("game");
+  useEffect(() => {
+    if (follow)
+      editInline((d) => ({
+        ...d,
+        game: game || currentSection?.game || "",
+        section:
+          section ||
+          (follow === "game" && game ? latest(game)?.section : "") ||
+          "",
+      }));
+  }, [follow, game, section, activity, currentSection]);
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 60000);
+    const hide = () => menuFor(null);
+    const escape = (e) => {
+      if (e.key === "Escape") hide();
+    };
+    document.addEventListener("click", hide);
+    document.addEventListener("keydown", escape);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("click", hide);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (visual) root.style.setProperty("--game", visual.color);
+    else root.style.removeProperty("--game");
+    root.classList.toggle("themed", !!visual);
+  }, [visual]);
   const close = () => {
     if (!busy) {
+      if (modal === "post")
+        special.images.forEach((img) => {
+          if (img.url) URL.revokeObjectURL(img.url);
+        });
       show("");
       warn("");
     }
@@ -149,7 +181,20 @@ function App() {
     localStorage.trailTheme = dark ? "dark" : "light";
   }, [dark]);
   useEffect(() => {
+    window.onpopstate = () => {
+      const f = readRoute();
+      if (location.search !== lastQuery.current) {
+        setFollow("game");
+        lastQuery.current = location.search;
+      }
+      setFilter((prev) => {
+        if (route(prev) === route(f)) return prev;
+        return { ...f, q: prev.q };
+      });
+      grid(false);
+    };
     window.onhashchange = () => {
+      grid(false);
       open(location.hash.slice(1));
       window.scrollTo(0, 0);
     };
@@ -160,10 +205,28 @@ function App() {
         .catch((e) => warn(e.message));
   }, []);
   useEffect(() => {
-    request("/sections")
-      .then(setSections)
+    let live = true;
+    request("/activity")
+      .then((rows) => {
+        if (live) setActivity(rows);
+      })
       .catch((e) => warn(e.message));
+    request("/sections")
+      .then((rows) => {
+        if (live) setSections(rows);
+      })
+      .catch((e) => warn(e.message));
+    return () => {
+      live = false;
+    };
   }, [version]);
+  useEffect(() => {
+    if (!thread || gallery || loading || problem || !posts.length) return;
+    const entry = document.getElementById("entry-" + thread);
+    if (!entry && more && posts.at(-1).id < Number(thread)) fetchPosts(true);
+    else if (entry) entry.scrollIntoView({ block: "nearest" });
+  }, [thread, gallery, loading, problem, posts, more]);
+  const lastQuery = useRef(location.search);
   const generation = useRef(0);
   async function fetchPosts(append = false) {
     const seq = ++generation.current;
@@ -191,17 +254,34 @@ function App() {
   useEffect(() => {
     fetchPosts();
   }, [filter, gallery, thread, version]);
-  function choose(f) {
-    location.hash = "";
+  function choose(f, sync = false) {
+    if (sync || game !== (f.game || "") || section !== (f.section || "")) {
+      const mode = sync === "section" ? "section" : "game";
+      setFollow(mode);
+      const g = f.game || sections.find((s) => s.id == f.section)?.game || "";
+      editInline((d) => ({
+        ...d,
+        game: g,
+        section:
+          f.section || (g && mode === "game" ? latest(g)?.section : "") || "",
+      }));
+    }
+    const url = route(f);
+    if (location.pathname + location.search + location.hash !== url)
+      history.pushState(null, "", url);
+    lastQuery.current = location.search;
+    open("");
+    grid(false);
+    notify("");
     setFilter(f);
     type(f.q || "");
     toggle(false);
     window.scrollTo(0, 0);
   }
   function compose(post = {}, reply = false) {
-    edit({
-      game: post.game ?? game,
-      section: post.section ?? section,
+    editSpecial({
+      game: post.game || "",
+      section: post.section || "",
       body: reply ? "" : post.body || "",
       images: reply ? [] : post.images || [],
       id: reply ? null : post.id,
@@ -211,6 +291,7 @@ function App() {
     show("post");
   }
   function change(patch) {
+    if (!separate && ("game" in patch || "section" in patch)) setFollow(false);
     edit((prev) => ({ ...prev, ...patch }));
   }
   function submit() {
@@ -226,15 +307,27 @@ function App() {
         draft.id ? "PUT" : "POST",
         data,
       );
-      if (draft.thread) location.hash = draft.thread;
-      else if (!draft.id) {
+      if (!separate) {
+        editInline((prev) => ({ ...prev, body: "", images: [] }));
+        notify("投稿しました");
+      } else if (!draft.id && !draft.thread) {
+        notify("投稿しました");
+      } else if (draft.thread) {
         grid(false);
-        choose({ game: draft.game, section: draft.section || "" });
+        location.hash = draft.thread;
       }
+      draft.images.forEach((img) => {
+        if (img.url) URL.revokeObjectURL(img.url);
+      });
       show("");
       update();
     });
   }
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => notify(""), 3000);
+    return () => clearTimeout(id);
+  }, [notice, version]);
   const count = measure(draft.body || "").weightedLength;
   const available = (g) => sections.filter((s) => !s.game || s.game === g);
   const options = (arr) =>
@@ -245,7 +338,9 @@ function App() {
     ));
   const secName = (id) => sections.find((s) => s.id == id)?.name;
   const title = thread
-    ? "スレッド"
+    ? posts.length > 1
+      ? "スレッド"
+      : "投稿の詳細"
     : secName(section) || game || (filter.q ? "検索結果" : "すべての投稿");
   const imageButton = (post, i) => (
     <button
@@ -259,6 +354,116 @@ function App() {
         alt={"投稿画像 " + (i + 1)}
       />
     </button>
+  );
+  const gameSelect = (
+    <select
+      aria-label="ゲーム"
+      value={draft.game}
+      onChange={(e) => change({ game: e.target.value, section: "" })}
+    >
+      <option value="">ゲームなし</option>
+      {games.map((g) => (
+        <option key={g}>{g}</option>
+      ))}
+    </select>
+  );
+  const editor = (
+    <fieldset disabled={busy} className="editor">
+      <div className="row categories">
+        {gameSelect}
+        <select
+          aria-label="セクション"
+          value={draft.section || ""}
+          onChange={(e) => change({ section: e.target.value })}
+        >
+          <option value="">セクションなし</option>
+          {options(available(draft.game))}
+        </select>
+        <button
+          title="セクションを追加"
+          disabled={busy}
+          onClick={() => {
+            const name = prompt("新規セクション名");
+            if (name)
+              run(async () => {
+                const s = await request("/sections", "POST", {
+                  game: draft.game,
+                  name,
+                });
+                change({ section: s.id });
+                update();
+              });
+          }}
+        >
+          <Plus />
+        </button>
+      </div>
+      <textarea
+        disabled={busy}
+        placeholder="ゲームの感想を記録…"
+        value={draft.body}
+        onChange={(e) => change({ body: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.ctrlKey && e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            submit();
+          }
+        }}
+      />
+      <div className="row">
+        {draft.images.map((img, i) => (
+          <button
+            title="画像を外す"
+            key={i}
+            onClick={() => {
+              if (img.url) URL.revokeObjectURL(img.url);
+              change({ images: draft.images.filter((_, j) => i !== j) });
+            }}
+          >
+            <img className="thumb" src={img.url || media(img)} />
+            <X size={14} />
+          </button>
+        ))}
+      </div>
+      <div className="line">
+        <label className="row attach">
+          <ImagePlus />
+          画像 {draft.images.length}/4
+          <input
+            hidden
+            type="file"
+            accept="image/*"
+            multiple
+            disabled={busy || draft.images.length >= 4}
+            onChange={(e) => {
+              const files = Array.from(e.target.files);
+              e.target.value = "";
+              run(async () => {
+                const images = [...draft.images];
+                if (files.length + images.length > 4)
+                  throw Error("画像は4枚までです");
+                for (const f of files) {
+                  const { blob } = await optimizeImage(f);
+                  images.push({ blob, url: URL.createObjectURL(blob) });
+                }
+                change({ images });
+              });
+            }}
+          />
+        </label>
+        <small>{count}/280</small>
+        <button
+          className="primary"
+          disabled={
+            busy || count > 280 || (!draft.body.trim() && !draft.images.length)
+          }
+          onClick={submit}
+        >
+          <Send />
+          {busy ? "処理中…" : draft.id ? "保存" : "投稿"}
+        </button>
+      </div>
+    </fieldset>
   );
   const feedback = error && <p role="alert">{error}</p>;
   return (
@@ -282,6 +487,34 @@ function App() {
             <MountainSnow size={30} />
             Trail Log
           </button>
+          <form
+            className="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              choose({ ...filter, q: input.trim() });
+            }}
+          >
+            <button aria-label="検索">
+              <Search />
+            </button>
+            <input
+              placeholder="投稿を検索"
+              type="search"
+              maxLength={500}
+              value={input}
+              onChange={(e) => {
+                type(e.target.value);
+                if (!e.target.value) choose({ ...filter, q: "" });
+              }}
+            />
+            <button
+              type="button"
+              title="高度な検索"
+              onClick={() => show("search")}
+            >
+              <SlidersHorizontal />
+            </button>
+          </form>
           <div className="row">
             <button
               title={dark ? "ライトモード" : "ダークモード"}
@@ -313,7 +546,7 @@ function App() {
         <aside className={menu ? "shown" : ""}>
           <button
             className={!game && !section && !thread ? "active" : ""}
-            onClick={() => choose({ q: filter.q || "" })}
+            onClick={() => choose({ q: filter.q || "" }, true)}
           >
             <Gamepad2 />
             すべての投稿
@@ -323,17 +556,22 @@ function App() {
             <button
               key={g}
               className={game === g && !thread ? "active" : ""}
-              onClick={() => choose({ game: g, q: filter.q || "" })}
+              onClick={() => choose({ game: g, q: filter.q || "" }, true)}
             >
               <Badge game={g} />
-              {g}
+              <span>{g}</span>
+              {now - latest(g)?.created < 604800000 && (
+                <small className="hot">HOT</small>
+              )}
             </button>
           ))}
           <h3>ストーリーセクション</h3>
           <select
             aria-label="セクションで絞り込み"
             value={section}
-            onChange={(e) => choose({ ...filter, section: e.target.value })}
+            onChange={(e) =>
+              choose({ ...filter, section: e.target.value }, "section")
+            }
           >
             <option value="">すべてのセクション</option>
             {options(game ? available(game) : sections)}
@@ -342,7 +580,7 @@ function App() {
             <button
               onClick={() => {
                 toggle(false);
-                edit({ game });
+                editSpecial({ ...fresh(), game });
                 show("manage");
               }}
             >
@@ -352,43 +590,29 @@ function App() {
           )}
         </aside>
         <main>
-          {!thread && (
-            <div className="banner">
-              <canvas ref={landscape} width="520" height="138" />
-              <div>
-                <h1>Trail Log</h1>
-                <span>ゲームプレイの記録</span>
+          {!thread &&
+            (visual ? (
+              <div className="banner key-art">
+                <img
+                  key={game}
+                  src={visual.banner}
+                  referrerPolicy="no-referrer"
+                  alt={game + " キービジュアル"}
+                />
               </div>
-            </div>
+            ) : (
+              <div className="banner">
+                <canvas ref={landscape} width="520" height="138" />
+                <div>
+                  <h1>Trail Log</h1>
+                  <span>ゲームプレイの記録</span>
+                </div>
+              </div>
+            ))}
+          {admin && !thread && !separate && (
+            <section className="composer">{editor}</section>
           )}
-          <form
-            className="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              choose({ ...filter, q: input.trim() });
-            }}
-          >
-            <button aria-label="検索">
-              <Search />
-            </button>
-            <input
-              placeholder="投稿を検索"
-              type="search"
-              maxLength={500}
-              value={input}
-              onChange={(e) => {
-                type(e.target.value);
-                if (!e.target.value) choose({ ...filter, q: "" });
-              }}
-            />
-            <button
-              type="button"
-              title="高度な検索"
-              onClick={() => show("search")}
-            >
-              <SlidersHorizontal />
-            </button>
-          </form>
+          {notice && <div role="status">{notice}</div>}
           {filter.q && !thread && (
             <button
               className="chip"
@@ -425,7 +649,19 @@ function App() {
             </div>
           </div>
           {admin && (
-            <button className="primary write" onClick={() => compose()}>
+            <button
+              className="primary write"
+              onClick={() => {
+                if (thread) {
+                  editSpecial({
+                    ...fresh(),
+                    game: inline.game,
+                    section: inline.section,
+                  });
+                  show("post");
+                } else document.querySelector(".composer textarea")?.focus();
+              }}
+            >
               <Feather />
               投稿する
             </button>
@@ -468,30 +704,79 @@ function App() {
             </div>
           ) : (
             posts.map((post) => (
-              <article key={post.id}>
-                <div className="row meta">
-                  <button onClick={() => choose({ game: post.game })}>
-                    <Badge game={post.game} />
-                    {post.game || "Trail Log"}
-                  </button>
-                  <time>
-                    {new Date(post.created).toLocaleString("ja-JP", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
-                    {post.edited ? " · 編集済み" : ""}
-                  </time>
-                </div>
-                {post.section && (
-                  <button
-                    className="chip"
-                    onClick={() =>
-                      choose({ game: post.game, section: post.section })
-                    }
-                  >
-                    <BookOpen size={15} />
-                    {secName(post.section)}
-                  </button>
+              <article
+                key={post.id}
+                id={"entry-" + post.id}
+                style={{ "--stripe": themeFor(post.game)?.color }}
+                aria-label={post.game || "投稿"}
+              >
+                <button
+                  className="dots"
+                  aria-label="投稿メニュー"
+                  aria-expanded={actions === post.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    menuFor(actions === post.id ? null : post.id);
+                  }}
+                >
+                  <Ellipsis />
+                </button>
+                {actions === post.id && (
+                  <div className="actions">
+                    <button onClick={() => (location.hash = post.id)}>
+                      <MessagesSquare />
+                      詳細
+                    </button>
+                    {admin && (
+                      <>
+                        <button onClick={() => compose(post, true)}>
+                          <Plus />
+                          続ける
+                        </button>
+                        <button title="編集" onClick={() => compose(post)}>
+                          <PenLine />
+                          編集
+                        </button>
+                        <button
+                          title="削除"
+                          onClick={() => {
+                            if (confirm("この投稿を削除しますか？"))
+                              run(async () => {
+                                await request("/posts/" + post.id, "DELETE");
+                                update();
+                              });
+                          }}
+                        >
+                          <Trash2 />
+                          削除
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {thread && (
+                  <div className="row meta">
+                    {post.game && (
+                      <button onClick={() => choose({ game: post.game }, true)}>
+                        <Badge game={post.game} />
+                        {post.game}
+                      </button>
+                    )}
+                    {post.section && (
+                      <button
+                        className="chip"
+                        onClick={() =>
+                          choose(
+                            { game: post.game, section: post.section },
+                            true,
+                          )
+                        }
+                      >
+                        <BookOpen />
+                        {secName(post.section)}
+                      </button>
+                    )}
+                  </div>
                 )}
                 <p>
                   {post.body.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
@@ -509,36 +794,33 @@ function App() {
                 </div>
                 <footer>
                   <button
-                    onClick={() => (location.hash = post.thread || post.id)}
+                    title="詳細"
+                    onClick={() => (location.hash = post.id)}
                   >
-                    <MessagesSquare />
-                    {post.thread || post.replies ? "スレッド" : "詳細"}
+                    <time
+                      dateTime={new Date(post.created).toISOString()}
+                      title={dateLabel(post.created, now, true)}
+                    >
+                      {dateLabel(post.created, now, !!thread)}
+                      {post.edited ? " · 編集済み" : ""}
+                    </time>
                   </button>
+                  {(post.thread || post.replies > 0) && (
+                    <button
+                      title="スレッド"
+                      onClick={() => (location.hash = post.id)}
+                    >
+                      <MessagesSquare />
+                      {post.replies}
+                    </button>
+                  )}
                   {admin && (
-                    <>
-                      <button
-                        title="続きを投稿"
-                        onClick={() => compose(post, true)}
-                      >
-                        <Plus />
-                        続ける
-                      </button>
-                      <button title="編集" onClick={() => compose(post)}>
-                        <PenLine />
-                      </button>
-                      <button
-                        title="削除"
-                        onClick={() => {
-                          if (confirm("この投稿を削除しますか？"))
-                            run(async () => {
-                              await request("/posts/" + post.id, "DELETE");
-                              update();
-                            });
-                        }}
-                      >
-                        <Trash2 />
-                      </button>
-                    </>
+                    <button
+                      title="続きを投稿"
+                      onClick={() => compose(post, true)}
+                    >
+                      <Plus />
+                    </button>
                   )}
                 </footer>
               </article>
@@ -641,18 +923,7 @@ function App() {
               <button className="primary">検索</button>
             </form>
           )}
-          {["manage", "post"].includes(modal) && (
-            <select
-              aria-label="ゲーム"
-              value={draft.game}
-              onChange={(e) => change({ game: e.target.value, section: "" })}
-            >
-              <option value="">ゲームなし</option>
-              {games.map((g) => (
-                <option key={g}>{g}</option>
-              ))}
-            </select>
-          )}
+          {modal === "manage" && gameSelect}
           {modal === "manage" && (
             <>
               <form
@@ -680,7 +951,21 @@ function App() {
               </form>
               {available(draft.game).map((s) => (
                 <div className="line" key={s.id}>
-                  {s.name}
+                  <span>{s.name}</span>
+                  <button
+                    title="名前を変更"
+                    disabled={busy}
+                    onClick={() => {
+                      const name = prompt("セクション名を変更", s.name);
+                      if (name !== null && name !== s.name)
+                        run(async () => {
+                          await request("/sections/" + s.id, "PUT", { name });
+                          update();
+                        });
+                    }}
+                  >
+                    <PenLine />
+                  </button>
                   <button
                     aria-label="削除"
                     onClick={() => {
@@ -689,6 +974,8 @@ function App() {
                       )
                         run(async () => {
                           await request("/sections/" + s.id, "DELETE");
+                          if (inline.section == s.id)
+                            editInline((d) => ({ ...d, section: "" }));
                           if (section == s.id)
                             choose({ ...filter, section: "" });
                           update();
@@ -701,108 +988,7 @@ function App() {
               ))}
             </>
           )}
-          {modal === "post" && (
-            <>
-              <div className="row">
-                <select
-                  aria-label="セクション"
-                  value={draft.section || ""}
-                  onChange={(e) => change({ section: e.target.value })}
-                >
-                  <option value="">セクションなし</option>
-                  {options(available(draft.game))}
-                </select>
-                <button
-                  title="セクションを追加"
-                  disabled={busy}
-                  onClick={() => {
-                    const name = prompt("新規セクション名");
-                    if (name)
-                      run(async () => {
-                        const s = await request("/sections", "POST", {
-                          game: draft.game,
-                          name,
-                        });
-                        change({ section: s.id });
-                        update();
-                      });
-                  }}
-                >
-                  <Plus />
-                </button>
-              </div>
-              <textarea
-                placeholder="ゲームの感想を記録…"
-                value={draft.body}
-                onChange={(e) => change({ body: e.target.value })}
-                onKeyDown={(e) => {
-                  if (
-                    e.ctrlKey &&
-                    e.key === "Enter" &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-              />
-              <div className="row">
-                {draft.images.map((img, i) => (
-                  <button
-                    title="画像を外す"
-                    key={i}
-                    onClick={() =>
-                      change({ images: draft.images.filter((_, j) => i !== j) })
-                    }
-                  >
-                    <img className="thumb" src={img.url || media(img)} />
-                    <X size={14} />
-                  </button>
-                ))}
-              </div>
-              <div className="line">
-                <label className="row attach">
-                  <ImagePlus />
-                  画像 {draft.images.length}/4
-                  <input
-                    hidden
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    disabled={busy || draft.images.length >= 4}
-                    onChange={(e) => {
-                      const files = Array.from(e.target.files);
-                      e.target.value = "";
-                      run(async () => {
-                        const images = [...draft.images];
-                        if (files.length + images.length > 4)
-                          throw Error("画像は4枚までです");
-                        for (const f of files) {
-                          const { blob } = await optimizeImage(f);
-                          images.push({ blob, url: URL.createObjectURL(blob) });
-                        }
-                        change({ images });
-                      });
-                    }}
-                  />
-                </label>
-                <small>{count}/280</small>
-                <button
-                  className="primary"
-                  disabled={
-                    busy ||
-                    count > 280 ||
-                    (!draft.body.trim() && !draft.images.length)
-                  }
-                  onClick={submit}
-                >
-                  <Send />
-                  {busy ? "処理中…" : draft.id ? "保存" : "投稿"}
-                </button>
-              </div>
-              <small>Ctrl + Enter で送信</small>
-            </>
-          )}
+          {modal === "post" && editor}
         </Modal>
       )}
       {zoom && (
@@ -812,7 +998,7 @@ function App() {
           <button
             onClick={() => {
               grid(false);
-              location.hash = zoom.post.thread || zoom.post.id;
+              location.hash = zoom.post.id;
               view(null);
             }}
           >
