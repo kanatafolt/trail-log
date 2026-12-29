@@ -16,3 +16,4 @@ node -e 'console.log(JSON.stringify({TRAIL_LOG_ADMIN_TOKEN:process.env.TRAIL_LOG
 npx wrangler deploy -c wrangler.prod.json --secrets-file "$secret"
 domain=$(cf workers/subdomain | jq -er .result.subdomain)
 echo "VITE_API=https://trail-log.$domain.workers.dev" >> "$GITHUB_ENV"
+curl -fsS --retry 5 --retry-all-errors "https://trail-log.$domain.workers.dev/posts" | jq -e '.posts | type=="array"' >/dev/null

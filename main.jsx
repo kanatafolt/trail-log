@@ -30,7 +30,6 @@ import {
   ImagePlus,
   Send,
   TentTree,
-  Link2,
 } from "lucide-react";
 import { optimizeImage } from "./vendor/image";
 import { games, measure } from "./shared";
