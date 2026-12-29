@@ -16,6 +16,11 @@ def inspect(site):
   return str((site, re.findall(r'<title[^>]*>(.*?)</title>',s,re.S)[0].strip()[:60].replace('\n',' '), *dict.fromkeys(urls)))
  except Exception as e: return str((site,str(e)))
 sites+=['silverpalace.elementagames.com/','silverpalace.elementagames.com/ja/','silverpalace.elementagames.com/ja-jp/','promilia.com/','www.promilia.com/','www.azurpromilia.jp/','azurpromilia.com/','genshin.hoyoverse.com/en/','genshin.hoyoverse.com/ja/home','hsr.hoyoverse.com/en-us/','endfield.gryphline.com/en-us','www.silverpalace.com/','silverpalace.com/']
-with ThreadPoolExecutor(14) as ex:
- rows=list(ex.map(inspect,sites+['play.google.com/store/apps/details?id='+p+'&hl=ja&gl=JP' for p in packages]))
- for i in range(0,len(rows),5):print('::notice::'+' | '.join(rows[i:i+5]))
+def store(q):
+ try:
+  url='https://play.google.com/store/search?c=apps&hl=ja&gl=JP&q='+urllib.parse.quote(q)
+  s=urllib.request.urlopen(url,timeout=10).read().decode()
+  pkg=list(dict.fromkeys(re.findall(r'/store/apps/details\?id=([\w.]+)',s)))
+  print('::notice::',q,pkg[:4],inspect('play.google.com/store/apps/details?id='+pkg[0]+'&hl=ja&gl=JP'))
+ except Exception as e: print('::notice::',e)
+with ThreadPoolExecutor() as ex:list(ex.map(store,['アズールプロミリア','白銀の城','NTE']))
