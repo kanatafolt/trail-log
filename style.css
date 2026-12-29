@@ -871,16 +871,10 @@ html {
   overflow: hidden;
   background: var(--soft);
 }
-.previews .attachment:only-child {
-  grid-column: 1/-1;
-}
 .previews .thumb {
   width: 100%;
   height: clamp(120px, 17vw, 195px);
   object-fit: contain;
-}
-.previews .attachment:only-child .thumb {
-  height: clamp(145px, 26vw, 270px);
 }
 .previews .remove {
   position: absolute;
@@ -1059,6 +1053,7 @@ dialog.dragging .panel {
   background: var(--tint);
 }
 .attachment,
+.skeleton,
 .shot {
   min-width: 0;
   position: relative;
@@ -1123,6 +1118,7 @@ dialog.dragging .panel {
   scrollbar-color: var(--sub) transparent;
   padding-bottom: 5px;
 }
+.skeleton,
 .shot {
   flex: 0 0 clamp(105px, 19%, 155px);
 }
@@ -1133,6 +1129,7 @@ dialog.dragging .panel {
   padding: 0;
   overflow: hidden;
 }
+.skeleton img,
 .shot img {
   width: 100%;
   height: 100%;
@@ -1167,6 +1164,7 @@ dialog.dragging .panel {
   -webkit-user-select: none;
 }
 .stage img,
+.skeleton img,
 .shot img {
   -webkit-user-drag: none;
 }
@@ -1314,4 +1312,15 @@ dialog.dragging .panel {
   .filmstrip .shot {
     flex-basis: 125px;
   }
+}
+
+.loading-reel .skeleton {
+  aspect-ratio: 16/10;
+  background: var(--soft);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.skeleton img,
+.shot img {
+  display: block;
 }

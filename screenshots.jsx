@@ -10,34 +10,16 @@ const canPick = typeof window.showDirectoryPicker === "function";
 const folders = new Map();
 const events = new EventTarget();
 
-// Only directory handles are persisted. Files and thumbnails stay in this tab.
-async function stored(game, handle) {
-  const db = await new Promise((resolve, reject) => {
-    const opening = indexedDB.open("trail-log-screenshots", 1);
-    opening.onupgradeneeded = () => opening.result.createObjectStore("folders");
-    opening.onsuccess = () => resolve(opening.result);
-    opening.onerror = () => reject(opening.error);
-  });
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(
-        "folders",
-        handle === undefined ? "readonly" : "readwrite",
-      );
-      const store = tx.objectStore("folders");
-      const req =
-        handle === undefined
-          ? store.get(game)
-          : handle
-            ? store.put(handle, game)
-            : store.delete(game);
-      tx.oncomplete = () => resolve(req.result);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
+import {
+  signature,
+  loadFolder,
+  saveFolder,
+  cachedPreviews,
+  savePreview,
+} from "./screenshot-cache";
+import placeholder from "./loading.svg";
+const snapshots = new Map();
+const memory = new WeakMap();
 
 function newest(files) {
   return files
@@ -78,53 +60,87 @@ async function readFolder(handle, cancelled) {
   return files;
 }
 
-// Decode only near-visible files, one at a time. Reuse the small blobs across
-// the inline strip, full grid and viewer, keeping originals for attachments.
-const cache = new WeakMap();
-let pending = Promise.resolve();
-function Thumbnail({ item }) {
+// Collect visibility callbacks before starting the newest pending preview.
+// The sorted reel order is the priority even when observers fire out of order.
+const queue = new Set();
+let processing = false;
+function enqueue(task) {
+  queue.add(task);
+  if (processing) return;
+  processing = true;
+  requestAnimationFrame(async () => {
+    while (queue.size) {
+      const next = [...queue].sort((a, b) => a.rank - b.rank)[0];
+      queue.delete(next);
+      await next.run();
+    }
+    processing = false;
+  });
+}
+function Thumbnail({ item, rank }) {
   const ref = useRef();
   useEffect(() => {
+    const img = ref.current;
     let active = true,
       url;
+    const { file } = item;
+    const record = memory.get(file);
+    function display(blob) {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      img.src = url;
+    }
+    const task = {
+      rank,
+      async run() {
+        try {
+          if (!record.blob) {
+            const { blob } = await optimizeImage(file, {
+              maxEdge: 480,
+              quality: 0.78,
+              targetBytes: 0,
+            });
+            record.blob = blob;
+            if (record.revision && snapshots.get(record.game)?.includes(file)) {
+              savePreview(record.game, record.revision, file, blob).catch(
+                () => {},
+              );
+            }
+          }
+          display(record.blob);
+        } catch {
+          if (active) img.src = item.url;
+        }
+      },
+    };
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
         observer.disconnect();
-        pending = pending
-          .then(async () => {
-            if (!active) return;
-            const { file } = item;
-            let blob = cache.get(file);
-            if (!blob) {
-              const result = await optimizeImage(file, {
-                maxEdge: 480,
-                quality: 0.78,
-                targetBytes: 0,
-              });
-              blob = result.blob;
-              cache.set(file, blob);
-            }
-            if (active) {
-              url = URL.createObjectURL(blob);
-              ref.current.src = url;
-            }
-          })
-          .catch(() => {
-            if (active) ref.current.src = item.url;
-          });
+        enqueue(task);
       },
       { rootMargin: "250px" },
     );
-    observer.observe(ref.current);
+    if (record.blob) display(record.blob);
+    else observer.observe(img);
     return () => {
       active = false;
       observer.disconnect();
+      queue.delete(task);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [item]);
+  }, [item, rank]);
   return (
-    <img ref={ref} alt={item.file.name} decoding="async" draggable={false} />
+    <img
+      ref={ref}
+      src={placeholder}
+      alt={item.file.name}
+      draggable={false}
+      onError={(e) => {
+        if (e.currentTarget.src !== placeholder)
+          e.currentTarget.src = placeholder;
+      }}
+    />
   );
 }
 
@@ -163,7 +179,7 @@ function Shots({ items, open, attach, disabled, grid = false, index }) {
             aria-current={index === i ? "true" : undefined}
             onClick={() => open(i)}
           >
-            <Thumbnail item={item} />
+            <Thumbnail item={item} rank={i} />
           </button>
           {attach && (
             <button
@@ -238,18 +254,19 @@ export function Screenshots({ game, attach, count, busy, error }) {
     status("");
     try {
       if (current === undefined) {
-        current = folders.has(game)
-          ? folders.get(game)
-          : canPick
-            ? await stored(game)
-            : null;
-        if (stale()) return;
+        if (!folders.has(game) && canPick) {
+          const saved = await loadFolder(game);
+          if (stale()) return;
+          if (!folders.has(game)) folders.set(game, saved || null);
+        }
+        current = folders.get(game)?.handle;
       }
       setFolder(current);
       if (!current) {
         setFiles([]);
         return;
       }
+      const revision = folders.get(game)?.revision;
       let list = current.files;
       if (!list) {
         const perm = ask
@@ -257,16 +274,39 @@ export function Screenshots({ game, attach, count, busy, error }) {
           : await current.queryPermission({ mode: "read" });
         if (stale()) return;
         if (perm !== "granted") {
+          snapshots.delete(game);
           setFiles([]);
           status("更新ボタンからフォルダの読み取りを許可してください。");
           return;
         }
-        list = await readFolder(current, stale);
+        list =
+          (!ask && snapshots.get(game)) || (await readFolder(current, stale));
       }
-      if (!stale()) {
-        setFiles(list);
-        if (!list.length) status("フォルダ直下に画像がありません。");
+      if (stale()) return;
+      const previous = snapshots.get(game);
+      if (previous !== list) {
+        const known = new Map(previous?.map((file) => [signature(file), file]));
+        const saved = revision
+          ? await cachedPreviews(game, revision, list).catch(() => new Map())
+          : new Map();
+        if (stale()) return;
+        list = list.map((file) => {
+          const key = signature(file);
+          const old = known.get(key);
+          if (old) return old;
+          memory.set(file, { game, revision, blob: saved.get(key) });
+          return file;
+        });
+        if (
+          previous &&
+          previous.length === list.length &&
+          list.every((file, i) => file === previous[i])
+        )
+          list = previous;
+        snapshots.set(game, list);
       }
+      setFiles(list);
+      if (!list.length) status("フォルダ直下に画像がありません。");
     } catch {
       if (!stale()) {
         setFiles([]);
@@ -289,12 +329,17 @@ export function Screenshots({ game, attach, count, busy, error }) {
   }, [game]);
 
   async function remember(current) {
-    folders.set(game, current);
+    const record = current
+      ? { handle: current, revision: canPick ? crypto.randomUUID() : null }
+      : null;
+    folders.set(game, record);
+    snapshots.delete(game);
+    setFiles([]);
     warn("");
     events.dispatchEvent(new CustomEvent("change", { detail: game }));
     if (canPick)
       try {
-        await stored(game, current);
+        await saveFolder(game, record);
       } catch {
         warn("フォルダ設定を端末に保存できませんでした。");
       }
@@ -432,11 +477,22 @@ export function Screenshots({ game, attach, count, busy, error }) {
           />
         )}
       </div>
-      {loading ? (
-        <small>読み込み中…</small>
-      ) : (
-        message && <small>{message}</small>
-      )}
+      {loading
+        ? folder &&
+          !items.length && (
+            <div
+              className="reel loading-reel"
+              role="status"
+              aria-label="読み込み中"
+            >
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div className="skeleton" key={i}>
+                  <img alt="" src={placeholder} />
+                </div>
+              ))}
+            </div>
+          )
+        : message && <small>{message}</small>}
       {warning && <small>{warning}</small>}
       {!canPick && folder && (
         <small>このブラウザでは更新時にフォルダを再選択してください。</small>
@@ -472,7 +528,7 @@ export function Screenshots({ game, attach, count, busy, error }) {
                     onClick={() => attach([items[index].file])}
                   >
                     <Plus />
-                    {busy ? "添付中…" : "この画像を投稿に追加"}
+                    {busy ? "添付中…" : "投稿に追加"}
                   </button>
                 </div>
                 <Shots items={items} index={index} open={select} />

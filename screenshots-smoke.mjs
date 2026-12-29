@@ -27,6 +27,35 @@ p.on("request", (r) => {
 try {
   await p.addInitScript((t) => {
     localStorage["trail-log-session"] = t;
+    window.converted = [];
+    window.scans = 0;
+    const bitmap = window.createImageBitmap;
+    window.createImageBitmap = (file, ...args) => {
+      window.converted.push(file.name);
+      return bitmap(file, ...args);
+    };
+    const values = FileSystemDirectoryHandle.prototype.values;
+    FileSystemDirectoryHandle.prototype.values = function (...args) {
+      window.scans++;
+      return values.apply(this, args);
+    };
+    window.thumbCount = async () => {
+      const db = await new Promise((resolve) => {
+        const open = indexedDB.open("trail-log-screenshots");
+        open.onsuccess = () => resolve(open.result);
+      });
+      return new Promise((resolve) => {
+        const req = db
+          .transaction("thumbnails")
+          .objectStore("thumbnails")
+          .count();
+        req.onsuccess = () => {
+          resolve(req.result);
+          db.close();
+        };
+      });
+    };
+
     // Exercise real directory handles and IndexedDB without invoking the OS dialog.
     window.showDirectoryPicker = async () =>
       (await navigator.storage.getDirectory()).getDirectoryHandle(
@@ -66,6 +95,11 @@ try {
     await shots.first().locator("img").getAttribute("alt"),
     "two.png",
   );
+  await p.waitForFunction(async () => (await window.thumbCount()) === 2);
+  assert.deepEqual(await p.evaluate(() => window.converted), [
+    "two.png",
+    "one.png",
+  ]);
   await shots.first().locator("img").click();
   await p.locator(".viewer.image-only").waitFor();
   assert.equal(await p.locator(".viewer .caption").count(), 0);
@@ -80,10 +114,30 @@ try {
     await shots.first().locator("img").getAttribute("alt"),
     "three.png",
   );
+  await p.waitForFunction(async () => (await window.thumbCount()) === 3);
+  assert.deepEqual(await p.evaluate(() => window.converted), [
+    "two.png",
+    "one.png",
+    "three.png",
+  ]);
+  const scans = await p.evaluate(() => window.scans);
   await game.selectOption("NTE");
   await shots.first().waitFor({ state: "detached" });
+  await game.selectOption("原神");
+  await p.waitForFunction(
+    () => document.querySelectorAll('.reel img[src^="blob:"]').length === 3,
+  );
+  assert.equal(await p.evaluate(() => window.scans), scans);
+  assert.equal(await p.evaluate(() => window.converted.length), 3);
   await p.reload();
   await shots.nth(2).waitFor();
+  await p.waitForFunction(
+    () => document.querySelectorAll('.reel img[src^="blob:"]').length === 3,
+  );
+  assert.deepEqual(await p.evaluate(() => window.converted), []);
+  console.log(
+    "Newest-first conversion, game switch without rescanning, and persistent cache verified",
+  );
   await shots.first().locator(".pin").click();
   await box.locator(".thumb").waitFor();
   assert.equal(await p.locator(".viewer").count(), 0);
@@ -95,7 +149,14 @@ try {
       ),
     "image/webp",
   );
+  await shots.last().locator(".pin").scrollIntoViewIfNeeded();
+  const firstPosition = await box.locator(".thumb").boundingBox();
   await shots.last().locator(".pin").click();
+  await box.locator(".thumb").nth(1).waitFor();
+  assert.deepEqual(
+    await box.locator(".thumb").first().boundingBox(),
+    firstPosition,
+  );
   await box.locator(".thumb").nth(1).click();
   await p.locator("[aria-label=前の画像]").click();
   await p.locator(".stage span").getByText("1 / 2").waitFor();
@@ -165,7 +226,7 @@ try {
   await viewer.locator(".stage span").getByText("13 / 50").waitFor();
   await viewer.locator("[aria-label=次の画像]").click({ clickCount: 3 });
   assert.equal(await p.evaluate(() => String(window.getSelection())), "");
-  await viewer.locator(".film-actions button").click();
+  await viewer.getByRole("button", { name: "投稿に追加", exact: true }).click();
   await viewer.getByText("添付 3/4").waitFor();
   await viewer.locator(".dismiss").click();
   await grid.getByText(/添付 3\/4/).waitFor();
@@ -176,6 +237,7 @@ try {
   await box.getByText("フォルダを再選択").waitFor();
   await box.getByText("フォルダ設定を解除").click();
   await shots.first().waitFor({ state: "detached" });
+  await p.waitForFunction(async () => (await window.thumbCount()) === 0);
   assert.deepEqual(uploads, []);
   console.log(
     "folder restore, per-game switching, non-recursive sorting, manual refresh, previews, local-only attachment and removal OK",
