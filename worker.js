@@ -1,0 +1,260 @@
+import { games, measure, search } from "./shared.js";
+const fail = (message, status = 400) => {
+  throw Response.json({ error: message }, { status });
+};
+const digest = async (s) =>
+  new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
+  );
+async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
+  const { pathname: path, searchParams: p } = new URL(req.url);
+  const method = req.method;
+  const stmt = (sql, ...args) => DB.prepare(sql).bind(...args);
+  const all = async (...a) => (await stmt(...a).all()).results;
+  const now = Date.now();
+  if (method === "GET") {
+    if (path.startsWith("/media/")) {
+      const key = path.slice(7);
+      if (!/^posts\/[0-9a-f-]{36}\.webp$/.test(key))
+        fail("画像がありません", 404);
+      const file = await MEDIA.get(key);
+      if (!file) fail("画像がありません", 404);
+      return new Response(file.body, {
+        headers: {
+          "Content-Type": "image/webp",
+          "Cache-Control": "public,max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    if (path === "/sections")
+      return all("SELECT * FROM sections ORDER BY id DESC");
+    if (path === "/posts") {
+      let query;
+      try {
+        query = search(p.get("q") || "");
+      } catch (e) {
+        fail(e.message);
+      }
+      const where = ["(" + query.sql + ")"];
+      const args = query.args;
+      for (const key of ["game", "section", "thread", "before", "after"]) {
+        const v = p.get(key);
+        if (!v) continue;
+        where.push(
+          {
+            before: "id < ?",
+            after: "id > ?",
+            thread: "coalesce(thread,id) = ?",
+          }[key] || key + " = ?",
+        );
+        args.push(key === "game" ? v : Number(v) || 0);
+      }
+      if (p.get("media")) where.push("images!='[]'");
+      const rows = await all(
+        "SELECT *, (SELECT count(*) FROM posts t WHERE t.thread=coalesce(posts.thread,posts.id)) AS replies FROM posts WHERE " +
+          where.join(" AND ") +
+          " ORDER BY id " +
+          (p.get("thread") ? "ASC" : "DESC") +
+          " LIMIT 31",
+        ...args,
+      );
+      return {
+        posts: rows
+          .slice(0, 30)
+          .map((r) => ({ ...r, images: JSON.parse(r.images) })),
+        more: rows.length > 30,
+      };
+    }
+  }
+  if (!secret) fail("認証が未設定です", 503);
+  const session = async (token) =>
+    Array.from(await digest(secret + "\0" + token)).join("-");
+  if (path === "/login" && method === "POST") {
+    const ip = req.headers.get("CF-Connecting-IP") || "local";
+    await stmt("DELETE FROM attempts WHERE until<=?", now).run();
+    const { count } = await stmt(
+      "INSERT INTO attempts VALUES (?,1,?) ON CONFLICT(ip) DO UPDATE SET count=count+1 RETURNING count",
+      ip,
+      now + 300000,
+    ).first();
+    if (count > 10) fail("5分後にお試しください", 429);
+    const { password } = await req.json();
+    if (
+      typeof password !== "string" ||
+      !crypto.subtle.timingSafeEqual(
+        await digest(password),
+        await digest(secret),
+      )
+    )
+      fail("パスワードが違います", 401);
+    const token = crypto.randomUUID() + crypto.randomUUID();
+    await DB.batch([
+      stmt("DELETE FROM attempts WHERE ip=?", ip),
+      stmt("DELETE FROM sessions WHERE expires<=?", now),
+      stmt(
+        "INSERT INTO sessions VALUES (?,?)",
+        await session(token),
+        now + 365 * 86400000,
+      ),
+    ]);
+    return { token };
+  }
+  const key = await session(req.headers.get("Authorization")?.slice(7));
+  if (
+    !(await stmt(
+      "SELECT 1 FROM sessions WHERE key=? AND expires>?",
+      key,
+      now,
+    ).first())
+  )
+    fail("ログインしてください", 401);
+  if (path === "/session") {
+    if (method === "DELETE")
+      await stmt("DELETE FROM sessions WHERE key=?", key).run();
+    return {};
+  }
+  const id = Number(path.split("/")[2]) || 0;
+  if (path.startsWith("/sections")) {
+    if (method === "DELETE")
+      return stmt("DELETE FROM sections WHERE id=?", id).run();
+    if (method === "POST") {
+      const { name, game } = await req.json();
+      if (!name?.trim() || name.length > 150 || !["", ...games].includes(game))
+        fail("セクション名またはゲームを確認してください");
+      return stmt(
+        "INSERT INTO sections(game,name) VALUES (?,?) ON CONFLICT(game,name) DO UPDATE SET name=excluded.name RETURNING *",
+        game,
+        name.trim(),
+      ).first();
+    }
+  }
+  if (!/^\/posts(\/\d+)?$/.test(path)) fail("見つかりません", 404);
+  const old = id
+    ? await stmt("SELECT * FROM posts WHERE id=?", id).first()
+    : null;
+  if (id && !old) fail("投稿がありません", 404);
+  const previous = JSON.parse(old?.images || "[]");
+  if (id && method === "DELETE") {
+    await stmt("DELETE FROM posts WHERE id=?", id).run();
+    if (previous.length) await MEDIA.delete(previous);
+    return {};
+  }
+  if (method !== (id ? "PUT" : "POST")) fail("操作が無効です");
+  const data = await req.formData();
+  const body = String(data.get("body") || "")
+    .normalize()
+    .replace(/\r\n?/g, "\n");
+  const game = data.get("game") || "";
+  const section = Number(data.get("section")) || null;
+  const thread = Number(data.get("thread")) || null;
+  const files = data.getAll("images");
+  if (
+    files.length > 4 ||
+    (!body.trim() && !files.length) ||
+    (body && (!measure(body).valid || body.length > 10000))
+  )
+    fail("本文または画像数を確認してください");
+  if (
+    !["", ...games].includes(game) ||
+    (section &&
+      !(await stmt(
+        "SELECT 1 FROM sections WHERE id=? AND (game=? OR game=?)",
+        section,
+        game,
+        "",
+      ).first()))
+  )
+    fail("分類を確認してください");
+  if (
+    !id &&
+    thread &&
+    !(await stmt(
+      "SELECT 1 FROM posts WHERE coalesce(thread,id)=?",
+      thread,
+    ).first())
+  )
+    fail("スレッドがありません");
+  const images = [],
+    uploads = [];
+  for (const file of files) {
+    if (typeof file === "string") {
+      if (!previous.includes(file)) fail("添付画像が無効です");
+      images.push(file);
+    } else {
+      const head = await file.slice(0, 12).text();
+      if (
+        file.size > 5242880 ||
+        file.type !== "image/webp" ||
+        !head.startsWith("RIFF") ||
+        !head.endsWith("WEBP")
+      )
+        fail("画像はWebP、各5MB以内です");
+      const name = "posts/" + crypto.randomUUID() + ".webp";
+      images.push(name);
+      uploads.push([name, file]);
+    }
+  }
+  const values = [body, game, section, JSON.stringify(images), now];
+  let result;
+  try {
+    for (const [name, file] of uploads)
+      await MEDIA.put(name, file.stream(), {
+        httpMetadata: { contentType: "image/webp" },
+      });
+    result = await (
+      id
+        ? stmt(
+            "UPDATE posts SET body=?,game=?,section=?,images=?,edited=? WHERE id=? AND images=? RETURNING id",
+            ...values,
+            id,
+            old.images,
+          )
+        : stmt(
+            "INSERT INTO posts(body,game,section,images,created,thread) VALUES (?,?,?,?,?,?) RETURNING id",
+            ...values,
+            thread,
+          )
+    ).first();
+    if (!result) fail("再読み込みしてください", 409);
+  } catch (e) {
+    if (uploads.length) await MEDIA.delete(uploads.map(([k]) => k));
+    throw e;
+  }
+  const removed = previous.filter((k) => !images.includes(k));
+  if (removed.length) await MEDIA.delete(removed);
+  return result;
+}
+export default {
+  async fetch(req, env) {
+    let res;
+    try {
+      const result =
+        req.method === "OPTIONS"
+          ? new Response(null, { status: 204 })
+          : await api(req, env);
+      res = result instanceof Response ? result : Response.json(result);
+    } catch (e) {
+      res =
+        e instanceof Response
+          ? e
+          : Response.json({ error: "処理に失敗しました" }, { status: 500 });
+      if (!(e instanceof Response)) console.error(e.message);
+    }
+    res.headers.set(
+      "Access-Control-Allow-Origin",
+      "https://kanatafolt.github.io",
+    );
+    res.headers.set(
+      "Access-Control-Allow-Headers",
+      "Authorization,Content-Type",
+    );
+    res.headers.set(
+      "Access-Control-Allow-Methods",
+      "GET,POST,PUT,DELETE,OPTIONS",
+    );
+    if (!res.headers.has("Cache-Control"))
+      res.headers.set("Cache-Control", "no-store");
+    return res;
+  },
+};

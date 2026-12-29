@@ -1,9 +1,15 @@
 {
- "name":"trail-log",
- "main":"worker.js",
- "compatibility_date":"2025-10-01",
- "compatibility_flags":["nodejs_compat"],
- "workers_dev":true,
- "d1_databases":[{"binding":"DB","database_name":"trail-log","database_id":"00000000-0000-0000-0000-000000000000"}],
- "r2_buckets":[{"binding":"MEDIA","bucket_name":"trail-log"}]
+  "name": "trail-log",
+  "main": "worker.js",
+  "compatibility_date": "2025-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "trail-log",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "trail-log" }]
 }
