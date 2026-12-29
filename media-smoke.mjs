@@ -145,6 +145,14 @@ try {
   await tiles.first().click();
   await p.locator(".caption .trail-mark").waitFor();
   assert.equal(await p.locator(".caption .meta").innerText(), "Trail Log");
+  assert.equal(
+    await p
+      .locator(".caption article")
+      .evaluate((el) => getComputedStyle(el).borderLeftWidth),
+    "0px",
+  );
+  await p.locator(".caption p").dblclick();
+  assert(await p.evaluate(() => window.getSelection().toString().length > 0));
   await p.locator(".caption .dots").click();
   await p.locator(".caption [title=編集]").waitFor();
   await p.locator(".stage img").click();

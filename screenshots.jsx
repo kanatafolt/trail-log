@@ -1,7 +1,10 @@
 import React, { useEffect, useState, useRef } from "react";
-import { FolderOpen, RefreshCw, Plus, X } from "lucide-react";
+import { FolderOpen, RefreshCw, Plus, X, FolderX, Images } from "lucide-react";
 
-const limit = 16;
+import { createPortal } from "react-dom";
+import { Viewer } from "./media";
+import { optimizeImage } from "./vendor/image";
+const limit = 50;
 const imageName = /\.(?:png|jpe?g|webp|avif|gif|bmp)$/i;
 const canPick = typeof window.showDirectoryPicker === "function";
 const folders = new Map();
@@ -75,7 +78,142 @@ async function readFolder(handle, cancelled) {
   return files;
 }
 
-export function Screenshots({ game, attach, full, preview }) {
+// Decode only near-visible files, one at a time. Reuse the small blobs across
+// the inline strip, full grid and viewer, keeping originals for attachments.
+const cache = new WeakMap();
+let pending = Promise.resolve();
+function Thumbnail({ item }) {
+  const ref = useRef();
+  useEffect(() => {
+    let active = true,
+      url;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        observer.disconnect();
+        pending = pending
+          .then(async () => {
+            if (!active) return;
+            const { file } = item;
+            let blob = cache.get(file);
+            if (!blob) {
+              const result = await optimizeImage(file, {
+                maxEdge: 480,
+                quality: 0.78,
+                targetBytes: 0,
+              });
+              blob = result.blob;
+              cache.set(file, blob);
+            }
+            if (active) {
+              url = URL.createObjectURL(blob);
+              ref.current.src = url;
+            }
+          })
+          .catch(() => {
+            if (active) ref.current.src = item.url;
+          });
+      },
+      { rootMargin: "250px" },
+    );
+    observer.observe(ref.current);
+    return () => {
+      active = false;
+      observer.disconnect();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [item]);
+  return (
+    <img ref={ref} alt={item.file.name} decoding="async" draggable={false} />
+  );
+}
+
+function Shots({ items, open, attach, disabled, grid = false, index }) {
+  const list = useRef();
+  useEffect(() => {
+    if (grid) return;
+    const node = list.current;
+    function wheel(e) {
+      if (e.ctrlKey || node.scrollWidth <= node.clientWidth) return;
+      const delta =
+        Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      const unit =
+        e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? node.clientWidth : 1;
+      e.preventDefault();
+      node.scrollLeft += delta * unit;
+    }
+    node.addEventListener("wheel", wheel, { passive: false });
+    return () => node.removeEventListener("wheel", wheel);
+  }, [grid]);
+  useEffect(() => {
+    if (index === undefined) return;
+    const node = list.current,
+      shot = node.children[index];
+    if (shot)
+      node.scrollLeft =
+        shot.offsetLeft - (node.clientWidth - shot.offsetWidth) / 2;
+  }, [index]);
+  return (
+    <div className={grid ? "shot-grid" : "reel"} ref={list}>
+      {items.map((item, i) => (
+        <div className="shot" key={item.url}>
+          <button
+            type="button"
+            title={item.file.name}
+            aria-current={index === i ? "true" : undefined}
+            onClick={() => open(i)}
+          >
+            <Thumbnail item={item} />
+          </button>
+          {attach && (
+            <button
+              type="button"
+              className="pin"
+              disabled={disabled}
+              title="投稿に添付"
+              aria-label={item.file.name + "を添付"}
+              onClick={() => attach([item.file])}
+            >
+              <Plus />
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+function Overview({ folder, close, items, count, error, ...props }) {
+  const ref = useRef();
+  useEffect(() => {
+    ref.current.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label="スクリーンショット一覧"
+      className="overview"
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+    >
+      <div className="overview-title">
+        <Images />
+        <h2>{folder.name}</h2>
+        <small>
+          {items.length}枚 · 添付 {count}/4
+        </small>
+        <button type="button" aria-label="閉じる" onClick={close}>
+          <X />
+        </button>
+      </div>
+      {error && <small role="alert">{error}</small>}
+      <Shots grid items={items} {...props} />
+    </dialog>
+  );
+}
+
+export function Screenshots({ game, attach, count, busy, error }) {
   const [folder, setFolder] = useState(null),
     [files, setFiles] = useState([]),
     [loading, load] = useState(false);
@@ -176,23 +314,80 @@ export function Screenshots({ game, attach, full, preview }) {
       if (e.name !== "AbortError") status("フォルダを選択できませんでした。");
     }
   }
-  const name = game || "ゲームなし";
+  const [menu, setMenu] = useState(false);
+  const [overview, showOverview] = useState(false);
+  const [start, preview] = useState(null);
+  const controls = useRef();
+  const disabled = busy || count >= 4;
+  useEffect(() => {
+    if (!menu) return;
+    function outside(e) {
+      if (!controls.current.contains(e.target)) setMenu(false);
+    }
+    function escape(e) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMenu(false);
+      }
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menu]);
+  const props = { items, open: preview, attach, disabled };
   return (
     <div className="screenshots">
       <div className="tools">
-        <button
-          type="button"
-          onClick={pick}
-          disabled={loading}
-          title={name + "のスクリーンショットフォルダを選択"}
-        >
-          <FolderOpen />
-          <span>
-            {folder ? folder.name : "スクリーンショットフォルダを選択"}
-          </span>
-        </button>
-        {folder && (
+        {folder ? (
           <>
+            <div className="folder-actions" ref={controls}>
+              <button
+                type="button"
+                aria-label="フォルダメニュー"
+                title="フォルダメニュー"
+                aria-expanded={menu}
+                onClick={() => setMenu(!menu)}
+              >
+                <FolderOpen />
+              </button>
+              {menu && (
+                <div className="actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenu(false);
+                      pick();
+                    }}
+                  >
+                    <FolderOpen />
+                    フォルダを再選択
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenu(false);
+                      remember(null);
+                    }}
+                  >
+                    <FolderX />
+                    フォルダ設定を解除
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              className="folder-name"
+              type="button"
+              disabled={!items.length || loading}
+              title="スクリーンショット一覧"
+              onClick={() => showOverview(true)}
+            >
+              <span>{folder.name}</span>
+              <Images />
+            </button>
             <button
               type="button"
               aria-label="スクリーンショットを更新"
@@ -202,15 +397,17 @@ export function Screenshots({ game, attach, full, preview }) {
             >
               <RefreshCw />
             </button>
-            <button
-              type="button"
-              aria-label="フォルダ設定を解除"
-              title="フォルダ設定を解除"
-              onClick={() => remember(null)}
-            >
-              <X />
-            </button>
           </>
+        ) : (
+          <button
+            type="button"
+            onClick={pick}
+            disabled={loading}
+            title={game + "のスクリーンショットフォルダを選択"}
+          >
+            <FolderOpen />
+            <span>スクリーンショットフォルダを選択</span>
+          </button>
         )}
         {!canPick && (
           <input
@@ -244,36 +441,46 @@ export function Screenshots({ game, attach, full, preview }) {
       {!canPick && folder && (
         <small>このブラウザでは更新時にフォルダを再選択してください。</small>
       )}
-      {items.length > 0 && (
-        <div className="reel" key={items[0].url}>
-          {items.map(({ file, url }, i) => (
-            <div className="shot" key={url}>
-              <button
-                type="button"
-                title={file.name}
-                onClick={() => preview(items, i)}
-              >
-                <img
-                  src={url}
-                  loading="lazy"
-                  decoding="async"
-                  alt={file.name}
-                />
-              </button>
-              <button
-                type="button"
-                className="pin"
-                disabled={full}
-                title="投稿に添付"
-                aria-label={file.name + "を添付"}
-                onClick={() => attach([file])}
-              >
-                <Plus />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      {items.length > 0 && <Shots key={items[0].url} {...props} />}
+      {overview &&
+        folder &&
+        createPortal(
+          <Overview
+            {...props}
+            folder={folder}
+            count={count}
+            error={error || message}
+            close={() => showOverview(false)}
+          />,
+          document.body,
+        )}
+      {start !== null &&
+        items[start] &&
+        createPortal(
+          <Viewer
+            items={items}
+            start={start}
+            onClose={() => preview(null)}
+            renderReel={(index, select) => (
+              <div className="filmstrip">
+                <div className="film-actions">
+                  <small>{error || "添付 " + count + "/4"}</small>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={disabled}
+                    onClick={() => attach([items[index].file])}
+                  >
+                    <Plus />
+                    {busy ? "添付中…" : "この画像を投稿に追加"}
+                  </button>
+                </div>
+                <Shots items={items} index={index} open={select} />
+              </div>
+            )}
+          />,
+          document.body,
+        )}
     </div>
   );
 }

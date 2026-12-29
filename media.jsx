@@ -94,7 +94,7 @@ export function HeaderManager({
   );
 }
 
-export function Viewer({ items, start, onClose, renderPost }) {
+export function Viewer({ items, start, onClose, renderPost, renderReel }) {
   const [index, select] = useState(start);
   const ref = useRef(),
     lastWheel = useRef(0);
@@ -106,7 +106,7 @@ export function Viewer({ items, start, onClose, renderPost }) {
     const dialog = ref.current;
     dialog.showModal();
     const wheel = (e) => {
-      if (e.target.closest(".caption")) return;
+      if (e.target.closest(".caption, .filmstrip") || e.ctrlKey) return;
       e.preventDefault();
       const delta =
         Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
@@ -120,7 +120,13 @@ export function Viewer({ items, start, onClose, renderPost }) {
   }, []);
   return (
     <dialog
-      className={post ? "viewer" : "viewer image-only"}
+      className={
+        post
+          ? "viewer"
+          : renderReel
+            ? "viewer image-only has-reel"
+            : "viewer image-only"
+      }
       aria-label="画像プレビュー"
       ref={ref}
       onCancel={onClose}
@@ -136,6 +142,9 @@ export function Viewer({ items, start, onClose, renderPost }) {
     >
       <div
         className="stage"
+        onMouseDown={(e) => {
+          if (e.detail > 1) e.preventDefault();
+        }}
         onClick={(e) => {
           const el = e.target;
           if (el === e.currentTarget) {
@@ -159,6 +168,7 @@ export function Viewer({ items, start, onClose, renderPost }) {
         }}
       >
         <img
+          draggable={false}
           key={url || src}
           src={url || media(src)}
           alt={"画像 " + (index + 1)}
@@ -185,6 +195,7 @@ export function Viewer({ items, start, onClose, renderPost }) {
           </>
         )}
       </div>
+      {renderReel?.(index, select)}
       {post && (
         <div className="caption" key={post.id}>
           {renderPost(post, true)}

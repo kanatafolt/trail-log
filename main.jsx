@@ -577,13 +577,16 @@ function App() {
             {busy ? "処理中…" : draft.id ? "保存" : "投稿"}
           </button>
         </div>
-        <Screenshots
-          key={draft.game}
-          game={draft.game}
-          attach={attach}
-          full={draft.images.length >= 4}
-          preview={preview}
-        />
+        {draft.game && (
+          <Screenshots
+            key={draft.game}
+            game={draft.game}
+            attach={attach}
+            count={draft.images.length}
+            busy={busy}
+            error={error}
+          />
+        )}
       </fieldset>
     );
   };

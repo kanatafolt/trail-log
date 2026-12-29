@@ -106,13 +106,82 @@ try {
   assert.equal(await box.locator(".thumb").count(), 1);
   await p.setViewportSize({ width: 390, height: 844 });
   assert(await p.evaluate(() => document.body.scrollWidth <= 390));
-  await box.locator("[aria-label=フォルダ設定を解除]").click();
+  await game.selectOption({ value: "" });
+  assert.equal(await box.locator(".screenshots").count(), 0);
+  await game.selectOption("原神");
+  await shots.nth(2).waitFor();
+  await p.setViewportSize({ width: 1280, height: 820 });
+  await p.evaluate(async () => {
+    const dir = await window.showDirectoryPicker();
+    const canvas = document.createElement("canvas");
+    canvas.width = 1920;
+    canvas.height = 1080;
+    const ctx = canvas.getContext("2d");
+    for (let n = 0; n < 52; n++) {
+      ctx.fillStyle = "hsl(" + n * 13 + " 70% 30%)";
+      ctx.fillRect(0, 0, 1920, 1080);
+      ctx.fillStyle = "white";
+      ctx.font = "bold 200px sans-serif";
+      ctx.fillText(String(n), 820, 590);
+      const f = await dir.getFileHandle("sample" + n + ".png", {
+        create: true,
+      });
+      const dest = await f.createWritable();
+      await dest.write(await new Promise((resolve) => canvas.toBlob(resolve)));
+      await dest.close();
+    }
+  });
+  await box.locator("[aria-label=スクリーンショットを更新]").click();
+  await shots.nth(49).waitFor();
+  assert.equal(await shots.count(), 50);
+  assert.equal(
+    await shots.first().locator("img").getAttribute("alt"),
+    "sample51.png",
+  );
+  assert.equal(
+    await shots.last().locator("img").getAttribute("alt"),
+    "sample2.png",
+  );
+  async function wheel(strip) {
+    await strip.dispatchEvent("wheel", {
+      deltaY: 290,
+      bubbles: true,
+      cancelable: true,
+    });
+    assert(await strip.evaluate((el) => el.scrollLeft > 0));
+  }
+  await wheel(box.locator(".reel"));
+  await box.locator(".folder-name").click();
+  const grid = p.locator(".overview");
+  await grid.waitFor();
+  assert.equal(await grid.locator(".shot").count(), 50);
+  await grid.locator(".pin").first().click();
+  await grid.getByText(/添付 2\/4/).waitFor();
+  await grid.locator(".shot img").first().click();
+  const viewer = p.locator(".viewer");
+  await viewer.waitFor();
+  await wheel(viewer.locator(".reel"));
+  await viewer.locator(".shot").nth(12).locator("button").click();
+  await viewer.locator(".stage span").getByText("13 / 50").waitFor();
+  await viewer.locator("[aria-label=次の画像]").click({ clickCount: 3 });
+  assert.equal(await p.evaluate(() => String(window.getSelection())), "");
+  await viewer.locator(".film-actions button").click();
+  await viewer.getByText("添付 3/4").waitFor();
+  await viewer.locator(".dismiss").click();
+  await grid.getByText(/添付 3\/4/).waitFor();
+  await grid.locator("[aria-label=閉じる]").click();
+  assert.equal(await box.locator(".thumb").count(), 3);
+  assert.equal(await box.getByText("フォルダ設定を解除").count(), 0);
+  await box.locator("[aria-label=フォルダメニュー]").click();
+  await box.getByText("フォルダを再選択").waitFor();
+  await box.getByText("フォルダ設定を解除").click();
   await shots.first().waitFor({ state: "detached" });
   assert.deepEqual(uploads, []);
   console.log(
     "folder restore, per-game switching, non-recursive sorting, manual refresh, previews, local-only attachment and removal OK",
   );
 } catch (e) {
+  await p.screenshot({ path: "../scratch/reel-error.png" });
   console.error(
     await p
       .locator(".screenshots")
