@@ -380,6 +380,7 @@ footer button:first-child {
   object-fit: cover;
 }
 .write {
+  z-index: 3;
   position: fixed;
   bottom: 26px;
   right: 5%;
@@ -408,8 +409,9 @@ form:not(.row, .search) {
   padding: 0;
 }
 textarea {
-  resize: vertical;
-  min-height: 150px;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.5;
   font-size: 16px;
 }
 .panel > .row {
@@ -435,7 +437,8 @@ textarea {
     padding: 0 16px;
   }
   .layout {
-    display: block;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     max-width: 720px;
     margin-top: 18px;
     padding-bottom: 100px;
@@ -632,8 +635,7 @@ aside button span {
 }
 .composer textarea {
   border: 0;
-  min-height: 60px;
-  resize: vertical;
+
   outline: none;
   padding: 4px;
   line-height: 1.5;
@@ -1038,9 +1040,6 @@ html {
   }
 }
 
-.editor textarea.long {
-  min-height: clamp(170px, 30vh, 310px);
-}
 article .meta .trail-mark {
   width: 27px;
   height: 27px;
@@ -1323,4 +1322,73 @@ dialog.dragging .panel {
 .skeleton img,
 .shot img {
   display: block;
+}
+html {
+  overflow-anchor: none;
+}
+.key-art .incoming {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.key-art .loaded {
+  animation: reveal-banner 1s ease-in-out forwards;
+}
+@keyframes reveal-banner {
+  to {
+    opacity: 1;
+  }
+}
+.spoiler {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 18px;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+}
+.spoiler::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 72% 90%, var(--accent), transparent 55%),
+    repeating-linear-gradient(transparent 0 12px, var(--sub) 12px 18px);
+  opacity: 0.17;
+  filter: blur(5px);
+}
+.spoiler small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.preferences {
+  margin-top: 14px;
+}
+.preferences label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.preferences input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.feed-end {
+  position: sticky;
+  top: 24px;
+  text-align: center;
+  color: var(--sub);
+  font-size: 13px;
 }

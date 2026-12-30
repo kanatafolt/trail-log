@@ -62,13 +62,11 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
       }
       const where = ["(" + query.sql + ")"];
       const args = query.args;
-      for (const key of ["game", "section", "thread", "before", "after"]) {
+      for (const key of ["game", "section", "thread"]) {
         const v = p.get(key);
         if (!v) continue;
         where.push(
           {
-            before: "id < ?",
-            after: "id > ?",
             thread:
               "coalesce(thread,id) = coalesce((SELECT thread FROM posts WHERE id=?),?)",
           }[key] || key + " = ?",
@@ -77,18 +75,55 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
         args.push(key === "game" ? v : Number(v) || 0);
       }
       if (p.get("media")) where.push("images!='[]'");
+      // Group hidden matches before applying the cursor so later pages never repeat a notice.
+      const guest = p.has("visible");
+      let source = "posts";
+      let prefix = "";
+      if (guest) {
+        const visible = p
+          .get("visible")
+          .split(",")
+          .map(Number)
+          .filter(Number.isSafeInteger);
+        args.unshift(JSON.stringify(visible));
+        prefix = `WITH matches AS (
+          SELECT id, section, section IS NOT NULL AND section NOT IN
+            (SELECT value FROM json_each(?)) AS hidden
+          FROM posts WHERE ${where.join(" AND ")}
+        ), feed AS (
+          SELECT id, 0 AS hidden FROM matches WHERE hidden=0
+          UNION ALL SELECT max(id), 1 FROM matches WHERE hidden=1 GROUP BY section
+        ) `;
+        source = "feed JOIN posts USING(id)";
+        where.length = 0;
+      }
+      for (const key of ["before", "after"]) {
+        if (!p.get(key)) continue;
+        where.push("posts.id " + (key === "before" ? "<" : ">") + " ?");
+        args.push(Number(p.get(key)) || 0);
+      }
       const rows = await all(
-        "SELECT *, (SELECT count(*) FROM posts t WHERE t.thread=coalesce(posts.thread,posts.id)) AS replies FROM posts WHERE " +
-          where.join(" AND ") +
-          " ORDER BY id " +
-          (p.get("thread") ? "ASC" : "DESC") +
-          " LIMIT 31",
+        prefix +
+          `SELECT posts.*, ${guest ? "feed.hidden," : ""}
+        (SELECT count(*) FROM posts t WHERE t.thread=coalesce(posts.thread,posts.id)) AS replies
+        FROM ${source} WHERE ${where.join(" AND ") || "1"}
+        ORDER BY posts.id ${p.get("thread") ? "ASC" : "DESC"} LIMIT 31`,
         ...args,
       );
       return {
         posts: rows
           .slice(0, 30)
-          .map((r) => ({ ...r, images: JSON.parse(r.images) })),
+          .map((r) =>
+            r.hidden
+              ? {
+                  id: r.id,
+                  section: r.section,
+                  game: r.game,
+                  hidden: true,
+                  images: [],
+                }
+              : { ...r, images: JSON.parse(r.images) },
+          ),
         more: rows.length > 30,
       };
     }

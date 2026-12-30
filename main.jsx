@@ -1,6 +1,14 @@
+import {
+  Banner,
+  GrowingInput,
+  Preferences,
+  Spoiler,
+  useSpoilers,
+} from "./feed";
 import React, { useState as state, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  EyeOff,
   MountainSnow,
   Moon,
   Sun,
@@ -126,9 +134,57 @@ function App() {
   const draft = separate ? special : inline;
   const visual = themeFor(game);
   const [headers, setHeaders] = state([]);
-  const seed = React.useMemo(() => Math.random(), [game]);
-  const pool = headers.filter((h) => h.game === game && h.enabled !== 0);
-  const picked = pool[Math.floor(seed * pool.length)];
+  const banners = React.useMemo(() => {
+    const pool = headers
+      .filter((h) => h.game === game && h.enabled !== 0)
+      .map((h) => media(h.image));
+    return pool.length ? pool : visual ? [visual.banner] : [];
+  }, [headers, game, visual]);
+  const [visible, setVisible] = useSpoilers();
+  const visibility = admin ? null : visible.join(",");
+  const focusAfter = useRef(false);
+
+  const tail = useRef();
+  const layout = useRef();
+  function keepHeight(y = window.scrollY) {
+    const container = layout.current;
+    const top = container.getBoundingClientRect().top + window.scrollY;
+    container.style.minHeight =
+      Math.max(0, y + window.innerHeight - top + 1) + "px";
+  }
+  // Release space reserved for a short feed as the reader scrolls back up.
+  useEffect(() => {
+    let last = window.scrollY;
+    const release = () => {
+      if (window.scrollY < last && layout.current.style.minHeight) keepHeight();
+      last = window.scrollY;
+    };
+    window.addEventListener("scroll", release);
+    return () => window.removeEventListener("scroll", release);
+  }, []);
+  function focusComposer(scroll) {
+    const composer = document.querySelector(".composer");
+    if (scroll) {
+      const y = composer.getBoundingClientRect().top + window.scrollY;
+      keepHeight(y);
+      window.scrollTo(0, y);
+    }
+    const input = composer.querySelector("textarea");
+    const rect = input.getBoundingClientRect();
+    input.focus({ preventScroll: true });
+    if (!scroll && (rect.bottom < 0 || rect.top > window.innerHeight))
+      input.scrollIntoView({ block: "nearest" });
+  }
+  React.useLayoutEffect(() => {
+    if (!admin || busy || modal || !focusAfter.current) return;
+    focusComposer(false);
+    focusAfter.current = false;
+  });
+  function setPreference(id, value) {
+    keepHeight();
+    view(null);
+    setVisible(id, value);
+  }
   useEffect(() => {
     let live = true;
     request(admin ? "/headers/list" : "/headers", admin ? "POST" : "GET")
@@ -202,7 +258,9 @@ function App() {
     localStorage.trailTheme = dark ? "dark" : "light";
   }, [dark]);
   useEffect(() => {
+    history.scrollRestoration = "manual";
     window.onpopstate = () => {
+      keepHeight();
       const f = readRoute();
       if (location.search !== lastQuery.current) {
         setFollow("game");
@@ -216,10 +274,15 @@ function App() {
     };
     window.onhashchange = () => {
       grid(false);
+      targeted.current = "";
       open(location.hash.slice(1));
+      layout.current.style.minHeight = "";
       window.scrollTo(0, 0);
     };
-    window.addEventListener("signout", () => auth(false));
+    window.addEventListener("signout", () => {
+      view(null);
+      auth(false);
+    });
     if (localStorage[storage])
       request("/session", "POST")
         .then(() => auth(true))
@@ -241,15 +304,27 @@ function App() {
       live = false;
     };
   }, [version]);
+  const targeted = useRef("");
   useEffect(() => {
-    if (!thread || gallery || loading || problem || !posts.length) return;
+    if (
+      !thread ||
+      targeted.current === thread ||
+      gallery ||
+      loading ||
+      problem ||
+      !posts.length
+    )
+      return;
     const entry = document.getElementById("entry-" + thread);
     if (!entry && more && posts.at(-1).id < Number(thread)) fetchPosts(true);
-    else if (entry) entry.scrollIntoView({ block: "nearest" });
+    else {
+      targeted.current = thread;
+      entry?.scrollIntoView({ block: "nearest" });
+    }
   }, [thread, gallery, loading, problem, posts, more]);
   const lastQuery = useRef(location.search);
   const lastFeed = useRef("");
-  const paramsKey = JSON.stringify([thread, filter, gallery]);
+  const paramsKey = JSON.stringify([thread, filter, gallery, visibility]);
   const generation = useRef(0);
   async function fetchPosts(append = false) {
     const seq = ++generation.current;
@@ -261,6 +336,7 @@ function App() {
       next(false);
     }
     const params = new URLSearchParams(thread ? { thread } : filter);
+    if (visibility !== null) params.set("visible", visibility);
     if (gallery) params.set("media", "1");
     if (append) params.set(thread ? "after" : "before", posts.at(-1).id);
     try {
@@ -275,10 +351,35 @@ function App() {
       if (seq === generation.current) load(false);
     }
   }
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     fetchPosts();
-  }, [filter, gallery, thread, version]);
+  }, [paramsKey, version]);
+  useEffect(() => {
+    const button = tail.current;
+    if (!button || loading || !more || problem) return;
+    let active = true;
+    const check = () => {
+      if (
+        active &&
+        button.getBoundingClientRect().top <= window.innerHeight + 100
+      ) {
+        active = false;
+        fetchPosts(true);
+      }
+    };
+    const observer = new IntersectionObserver(check, { rootMargin: "100px" });
+    observer.observe(button);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [loading, more, problem, posts, paramsKey]);
+  function switchView(value) {
+    keepHeight();
+    grid(value);
+  }
   function choose(f, sync = false) {
+    keepHeight();
     if (sync || game !== (f.game || "") || section !== (f.section || "")) {
       const mode = sync === "section" ? "section" : "game";
       setFollow(mode);
@@ -301,7 +402,6 @@ function App() {
     setFilter(f);
     type(f.q || "");
     toggle(false);
-    window.scrollTo(0, 0);
   }
   function compose(post = {}, reply = false) {
     view(null);
@@ -340,7 +440,9 @@ function App() {
         draft.id ? "PUT" : "POST",
         data,
       );
+      if (!draft.id) focusAfter.current = true;
       if (!separate) {
+        keepHeight();
         editInline((prev) => ({ ...prev, body: "", images: [], long: false }));
         notify("投稿しました");
       } else if (!draft.id && !draft.thread) {
@@ -433,9 +535,9 @@ function App() {
       key={post.images[i]}
       className="photo"
       onClick={() => {
-        const items = (gallery ? posts : [post]).flatMap((p) =>
-          p.images.map((src) => ({ post: p, src })),
-        );
+        const items = (gallery ? posts : [post])
+          .filter((p) => admin || !p.section || visible.includes(p.section))
+          .flatMap((p) => p.images.map((src) => ({ post: p, src })));
         view({
           items,
           start: items.findIndex((item) => item.src === post.images[i]),
@@ -494,8 +596,7 @@ function App() {
             <Plus />
           </button>
         </div>
-        <textarea
-          className={draft.long ? "long" : ""}
+        <GrowingInput
           disabled={busy}
           placeholder="ゲームの感想を記録…"
           value={draft.body}
@@ -784,7 +885,7 @@ function App() {
           </div>
         </div>
       </header>
-      <div className="wrap layout">
+      <div ref={layout} className="wrap layout">
         {menu && <div className="veil" onClick={() => toggle(false)} />}
         <aside className={menu ? "shown" : ""}>
           <button
@@ -864,19 +965,27 @@ function App() {
               セクション管理
             </button>
           )}
+          {!admin && (
+            <button
+              onClick={() => {
+                toggle(false);
+                show("preferences");
+              }}
+            >
+              <EyeOff />
+              ネタバレ表示設定
+            </button>
+          )}
         </aside>
         <main>
           {!thread && (
             <div className="hero">
-              {picked || visual ? (
-                <div className="banner key-art">
-                  <img
-                    key={game}
-                    src={picked ? media(picked.image) : visual.banner}
-                    referrerPolicy="no-referrer"
-                    alt={(game || "すべての投稿") + " キービジュアル"}
-                  />
-                </div>
+              {banners.length ? (
+                <Banner
+                  key={JSON.stringify([game, banners])}
+                  game={game}
+                  images={banners}
+                />
               ) : (
                 <div className="banner">
                   <canvas ref={landscape} width="520" height="138" />
@@ -898,8 +1007,11 @@ function App() {
               )}
             </div>
           )}
-          {admin && !thread && (
-            <section className="composer">{editor(inline)}</section>
+          {admin && (
+            <section className="composer">
+              {thread && <small>新しい投稿</small>}
+              {editor(inline)}
+            </section>
           )}
           {notice && <div role="status">{notice}</div>}
           {filter.q && !thread && (
@@ -923,14 +1035,14 @@ function App() {
             <div className="switch">
               <button
                 className={!gallery ? "selected" : ""}
-                onClick={() => grid(false)}
+                onClick={() => switchView(false)}
               >
                 <List />
                 投稿
               </button>
               <button
                 className={gallery ? "selected" : ""}
-                onClick={() => grid(true)}
+                onClick={() => switchView(true)}
               >
                 <Images />
                 画像
@@ -940,16 +1052,8 @@ function App() {
           {admin && (
             <button
               className="primary write"
-              onClick={() => {
-                if (thread) {
-                  editSpecial({
-                    ...fresh(),
-                    game: inline.game,
-                    section: inline.section,
-                  });
-                  show("post");
-                } else document.querySelector(".composer textarea")?.focus();
-              }}
+              onClick={() => focusComposer(true)}
+              disabled={busy}
             >
               <Feather />
               投稿する
@@ -985,23 +1089,45 @@ function App() {
               </div>
             )
           )}
-          {gallery ? (
-            <div className="gallery">
-              {posts.flatMap((post) =>
-                post.images.map((_, i) => imageButton(post, i)),
-              )}
-            </div>
-          ) : (
-            posts.map((post) => renderPost(post))
-          )}
+          <div className={gallery ? "gallery" : "timeline"}>
+            {posts.map((post) =>
+              post.hidden ||
+              (!admin && post.section && !visible.includes(post.section)) ? (
+                <Spoiler
+                  key={post.id}
+                  post={post}
+                  name={secName(post.section)}
+                  reveal={() => setPreference(post.section, true)}
+                />
+              ) : gallery ? (
+                post.images.map((_, i) => imageButton(post, i))
+              ) : (
+                renderPost(post)
+              ),
+            )}
+          </div>
           {loading ? (
-            <p>読み込み中…</p>
+            <p className="feed-end">読み込み中…</p>
           ) : (
             more && (
-              <button className="outline more" onClick={() => fetchPosts(true)}>
+              <button
+                ref={tail}
+                className="outline more"
+                onClick={() => fetchPosts(true)}
+              >
                 さらに読み込む
               </button>
             )
+          )}
+          {!loading && !more && (
+            <button
+              className="feed-end more"
+              onClick={() =>
+                document.querySelector(".heading").scrollIntoView()
+              }
+            >
+              一覧の先頭へ戻る
+            </button>
           )}
         </main>
       </div>
@@ -1009,6 +1135,7 @@ function App() {
         <Modal
           title={
             {
+              preferences: "ネタバレ表示設定",
               login: "投稿モードにログイン",
               headers: "ヘッダー管理",
               manage: "セクション管理",
@@ -1024,6 +1151,13 @@ function App() {
           drop={modal === "headers" ? uploadHeaders : null}
         >
           {feedback}
+          {modal === "preferences" && (
+            <Preferences
+              sections={sections}
+              visible={visible}
+              toggle={setPreference}
+            />
+          )}
           {modal === "headers" && (
             <HeaderManager
               {...{
