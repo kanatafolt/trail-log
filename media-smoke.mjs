@@ -74,6 +74,14 @@ try {
       .nth(headers.length - 1)
       .waitFor();
   }
+  await p.locator(".header-thumb").first().click();
+  await p.locator(".stage span").getByText("1 / 2").waitFor();
+  await p.locator("[aria-label=次の画像]").click();
+  await p.locator(".stage span").getByText("2 / 2").waitFor();
+  await p.locator(".stage").dispatchEvent("wheel", { deltaY: -100 });
+  await p.locator(".stage span").getByText("1 / 2").waitFor();
+  await p.keyboard.press("Escape");
+  await p.locator(".header-row").first().waitFor();
   for (const { id } of [...headers].reverse()) {
     const disabled = wait("/headers/" + id, "PUT");
     await p.locator("dialog input:checked").first().click();
@@ -91,6 +99,8 @@ try {
     ).length,
     1,
   );
+  await p.locator(".hero img").click();
+  assert.equal(await p.locator(".viewer").count(), 0);
   const box = p.locator(".composer");
   const area = box.locator("textarea");
   await box.getByText("長文投稿").click();
@@ -126,6 +136,7 @@ try {
       .waitFor();
     assert((await box.locator(".thumb").first().boundingBox()).height > 100);
     const saved = wait("/posts");
+    p.once("dialog", (d) => d.accept());
     await area.press("Control+Enter");
     const row = await (await saved).json();
     assert(row.id, JSON.stringify(row));

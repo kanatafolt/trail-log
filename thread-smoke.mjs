@@ -121,7 +121,23 @@ try {
   await p.waitForURL("**#" + ids[1]);
   await posts.nth(2).waitFor();
   assert.equal(await p.locator(".timeline .linked").count(), 2);
-  console.log("thread viewer and detail OK");
+  assert.equal(await p.locator(".composer").count(), 0);
+  await posts.last().locator("[title=続きを投稿]").click();
+  await p.locator("dialog textarea").fill("詳細からの追記");
+  const savedReply = p.waitForResponse(
+    (r) => r.url().endsWith("/api/posts") && r.request().method() === "POST",
+  );
+  await p.locator("dialog textarea").press("Control+Enter");
+  const reply = await (await savedReply).json();
+  assert(reply.id);
+  ids.push(reply.id);
+  await posts.nth(3).waitFor();
+  assert.equal(await p.locator(".composer").count(), 0);
+  await p.locator(".write").click();
+  await p.waitForFunction(() =>
+    document.activeElement.matches(".composer textarea"),
+  );
+  console.log("thread viewer, detail, reply and return to composer OK");
 } finally {
   for (const id of ids) await api("posts/" + id, undefined, "DELETE");
   for (const id of sections) await api("sections/" + id, undefined, "DELETE");

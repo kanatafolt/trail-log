@@ -202,7 +202,15 @@ function Shots({ items, open, attach, disabled, grid = false, index }) {
     </div>
   );
 }
-function Overview({ folder, close, items, count, error, ...props }) {
+function Overview({
+  folder,
+  close,
+  items,
+  count,
+  error,
+  refreshButton,
+  ...props
+}) {
   const ref = useRef();
   useEffect(() => {
     ref.current.showModal();
@@ -223,6 +231,7 @@ function Overview({ folder, close, items, count, error, ...props }) {
         <small>
           {items.length}枚 · 添付 {count}/4
         </small>
+        {refreshButton}
         <button type="button" aria-label="閉じる" onClick={close}>
           <X />
         </button>
@@ -402,6 +411,17 @@ export function Screenshots({
     };
   }, [menu]);
   const props = { items, open: preview, attach, disabled };
+  const refreshButton = (
+    <button
+      type="button"
+      aria-label="スクリーンショットを更新"
+      title="更新"
+      disabled={loading}
+      onClick={() => (canPick ? refresh(folder, true) : pick())}
+    >
+      <RefreshCw />
+    </button>
+  );
   return (
     <div className="screenshots">
       <div className="tools">
@@ -452,15 +472,7 @@ export function Screenshots({
               <span>{folder.name}</span>
               <Images />
             </button>
-            <button
-              type="button"
-              aria-label="スクリーンショットを更新"
-              title="更新"
-              disabled={loading}
-              onClick={() => (canPick ? refresh(folder, true) : pick())}
-            >
-              <RefreshCw />
-            </button>
+            {refreshButton}
           </>
         ) : (
           <button
@@ -528,6 +540,7 @@ export function Screenshots({
         folder &&
         createPortal(
           <Overview
+            refreshButton={refreshButton}
             {...props}
             folder={folder}
             count={count}

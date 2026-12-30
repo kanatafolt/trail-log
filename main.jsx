@@ -101,6 +101,51 @@ function Modal({ title, close, children, drop }) {
     </dialog>
   );
 }
+// Keep the single toolbar in normal flow. Track actual scroll offsets so touch,
+// keyboard and wheel navigation all reveal it in the same direction.
+function usePageHeader() {
+  const header = useRef(null);
+  const last = useRef(0);
+  function reveal() {
+    document.documentElement.classList.remove("bar-hidden");
+  }
+  function hideForJump() {
+    last.current = window.scrollY;
+    if (last.current > header.current.offsetHeight)
+      document.documentElement.classList.add("bar-hidden");
+  }
+  React.useLayoutEffect(() => {
+    const root = document.documentElement;
+    const el = header.current;
+    let height = 0;
+    function measure() {
+      height = el.offsetHeight;
+      root.style.setProperty("--bar-height", height + "px");
+      if (window.scrollY <= height) reveal();
+    }
+    function scroll() {
+      const y = Math.max(
+        0,
+        Math.min(window.scrollY, root.scrollHeight - window.innerHeight),
+      );
+      if (y <= height) reveal();
+      else if (Math.abs(y - last.current) < 5) return;
+      else root.classList.toggle("bar-hidden", y > last.current);
+      last.current = y;
+    }
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    window.addEventListener("scroll", scroll, { passive: true });
+    return () => {
+      resize.disconnect();
+      window.removeEventListener("scroll", scroll);
+      root.style.removeProperty("--bar-height");
+      reveal();
+    };
+  }, []);
+  return { header, reveal, hideForJump };
+}
 function App() {
   const [dark, theme] = state(
     localStorage.trailTheme
@@ -164,6 +209,7 @@ function App() {
   }, [headers, game, visual]);
   const [visible, setVisible] = useSpoilers();
   const visibility = admin ? null : visible.join(",");
+  const toolbar = usePageHeader();
   const focusAfter = useRef(false);
 
   const tail = useRef();
@@ -186,10 +232,12 @@ function App() {
   }, []);
   function focusComposer(scroll) {
     const composer = document.querySelector(".composer");
+    if (!composer) return;
     if (scroll) {
       const y = composer.getBoundingClientRect().top + window.scrollY - 12;
       keepHeight(y);
       window.scrollTo(0, y);
+      toolbar.hideForJump();
     }
     const input = composer.querySelector("textarea");
     const rect = input.getBoundingClientRect();
@@ -199,7 +247,7 @@ function App() {
   }
   React.useLayoutEffect(() => {
     if (!admin || busy || modal || !focusAfter.current) return;
-    focusComposer(false);
+    focusComposer(focusAfter.current === "jump");
     focusAfter.current = false;
   });
   function setPreference(id, value) {
@@ -462,6 +510,13 @@ function App() {
       (!draft.body.trim() && !draft.images.length)
     )
       return;
+    if (
+      !draft.id &&
+      !draft.game &&
+      !draft.section &&
+      !confirm("ゲームとセクションがどちらも未設定です。このまま投稿しますか？")
+    )
+      return;
     run(async () => {
       const data = new FormData();
       if (draft.parent) data.set("parent", draft.parent.id);
@@ -475,8 +530,8 @@ function App() {
         draft.id ? "PUT" : "POST",
         data,
       );
-      if (!draft.id) focusAfter.current = true;
       if (!separate) {
+        focusAfter.current = true;
         keepHeight();
         drafts.clear();
         notify("投稿しました");
@@ -883,7 +938,7 @@ function App() {
   const feedback = error && <p role="alert">{error}</p>;
   return (
     <>
-      <header>
+      <header ref={toolbar.header} onFocusCapture={toolbar.reveal}>
         <div className="wrap bar">
           <button
             className="mobile"
@@ -1077,11 +1132,8 @@ function App() {
               )}
             </div>
           )}
-          {admin && drafts.ready && (
-            <section className="composer">
-              {thread && <small>新しい投稿</small>}
-              {editor(inline)}
-            </section>
+          {admin && drafts.ready && !thread && (
+            <section className="composer">{editor(inline)}</section>
           )}
           {notice && <div role="status">{notice}</div>}
           {filter.q && !thread && (
@@ -1122,7 +1174,11 @@ function App() {
           {admin && (
             <button
               className="primary write"
-              onClick={() => focusComposer(true)}
+              onClick={() => {
+                if (!thread) return focusComposer(true);
+                focusAfter.current = "jump";
+                choose(filter);
+              }}
               disabled={busy || !drafts.ready}
             >
               <Feather />
@@ -1253,6 +1309,7 @@ function App() {
                 run,
                 busy,
                 add: uploadHeaders,
+                preview,
               }}
             />
           )}

@@ -31,6 +31,7 @@ export function HeaderManager({
   run,
   busy,
   add,
+  preview,
 }) {
   const rows = headers.filter((h) => h.game === game);
   return (
@@ -54,9 +55,21 @@ export function HeaderManager({
           }}
         />
       </label>
-      {rows.map((row) => (
+      {rows.map((row, index) => (
         <div className="line header-row" key={row.id}>
-          <img src={media(row.image)} alt="登録済みヘッダー" />
+          <button
+            type="button"
+            className="header-thumb"
+            aria-label={"ヘッダー画像 " + (index + 1) + " を拡大"}
+            onClick={() =>
+              preview(
+                rows.map((h) => h.image),
+                index,
+              )
+            }
+          >
+            <img src={media(row.image)} alt="登録済みヘッダー" />
+          </button>
           <label className="check">
             <input
               type="checkbox"

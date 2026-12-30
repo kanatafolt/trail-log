@@ -216,6 +216,14 @@ try {
   const grid = p.locator(".overview");
   await grid.waitFor();
   assert.equal(await grid.locator(".shot").count(), 50);
+  await p.evaluate(() => window.addShot("newest.png"));
+  await grid.locator("[aria-label=スクリーンショットを更新]").click();
+  await grid
+    .locator(".shot")
+    .first()
+    .locator('img[alt="newest.png"]')
+    .waitFor();
+  await shots.first().locator('img[alt="newest.png"]').waitFor();
   await grid.locator(".pin").first().click();
   await grid.getByText(/添付 2\/4/).waitFor();
   await grid.locator(".shot img").first().click();

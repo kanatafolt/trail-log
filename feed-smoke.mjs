@@ -6,7 +6,7 @@ const b = await chromium.launch({
 });
 try {
   const p = await b.newPage();
-  p.setDefaultTimeout(6000);
+  p.setDefaultTimeout(18000);
   p.on("pageerror", console.error);
   await p.addInitScript(() => {
     const orig = window.setInterval;
@@ -73,6 +73,15 @@ try {
       (el) => el.clientHeight >= el.scrollHeight && el.clientHeight > 400,
     ),
   );
+  let confirmed = false;
+  p.once("dialog", async (d) => {
+    confirmed = d.message().includes("未設定");
+    await d.dismiss();
+  });
+  await p.locator(".composer .primary").click();
+  assert(confirmed);
+  assert.equal(await input.inputValue(), "あ\n".repeat(20));
+  p.once("dialog", (d) => d.accept());
   await input.press("Control+Enter");
   await p.waitForFunction(
     () =>
@@ -80,6 +89,27 @@ try {
       !document.activeElement.value,
   );
   assert(await input.evaluate((el) => el.clientHeight < 50));
+  const toolbar = p.locator("header");
+  assert.equal(await toolbar.count(), 1);
+  for (const width of [390, 1280]) {
+    await p.setViewportSize({ width, height: 760 });
+    const scroll = async (y) => {
+      await p.evaluate((y) => scrollTo(0, y), y);
+      await p.waitForTimeout(400);
+      return toolbar.boundingBox();
+    };
+    const original = await scroll(0);
+    assert.equal(original.y, 0);
+    assert((await p.locator(".hero").boundingBox()).y > original.height);
+    const hidden = await scroll(1300);
+    assert(hidden.y + hidden.height < 1);
+    assert.equal((await scroll(1020)).y, 0);
+    if (width > 850)
+      assert((await p.locator("aside").boundingBox()).y >= original.height);
+    await scroll(1360);
+    assert.equal((await scroll(5)).y, 0);
+  }
+  console.log("toolbar desktop/mobile and confirmation OK");
   await p.evaluate(() => scrollTo(0, 1250));
   await p.locator(".write").click();
   assert(Math.abs((await top()) - 12) <= 1);
@@ -92,6 +122,7 @@ try {
   await count(1);
   assert.equal(await y(), from);
   console.log("compose + scroll passed");
+  await p.evaluate(() => scrollTo(0, 0));
   await p.locator(".brand").click();
   await p.locator(".key-art img").first().waitFor();
   const src = await p.locator(".key-art img").first().getAttribute("src");
