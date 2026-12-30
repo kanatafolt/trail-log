@@ -85,6 +85,24 @@ try {
   assert.deepEqual(broken, []);
   // Browser-only fixture. Never create a post in the published feed.
   const link = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+  const fixture = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 1920;
+    c.height = 1080;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = "black";
+    for (let x = 0; x < c.width; x += 4) ctx.fillRect(x, 0, 2, c.height);
+    return c.toDataURL("image/webp").split(",")[1];
+  });
+  await page.route("**/media/posts/quality-check.webp", (route) =>
+    route.fulfill({
+      contentType: "image/webp",
+      body: Buffer.from(fixture, "base64"),
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }),
+  );
   await page.route(
     (url) =>
       url.origin === new URL(posts.url()).origin && url.pathname === "/posts",
@@ -97,7 +115,7 @@ try {
               body: link,
               game: "",
               section: null,
-              images: [],
+              images: ["posts/quality-check.webp"],
               created: Date.now(),
             },
           ],
@@ -116,6 +134,14 @@ try {
     .waitFor({ timeout: 8000 })
     .catch(() => {});
   console.log("Video preview:", await card.locator("strong").innerText());
+  const tile = page.locator(".timeline .photo");
+  await tile.scrollIntoViewIfNeeded();
+  await tile.locator("canvas:not([hidden])").waitFor({ timeout: 10000 });
+  await tile.click();
+  const original = page.locator(".stage img");
+  await original.evaluate((el) => el.decode());
+  assert.equal(await original.evaluate((el) => el.naturalWidth), 1920);
+  console.log("Downsampled thumbnail and full-size preview OK");
 } finally {
   await b.close();
 }
