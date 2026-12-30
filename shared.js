@@ -1,4 +1,5 @@
 import twitter from "twitter-text";
+import { linkParts } from "./links.js";
 export const games = [
   "原神",
   "崩壊スターレイル",
@@ -8,7 +9,31 @@ export const games = [
   "アズールプロミリア",
   "白銀の城",
 ];
-export const measure = (text) => twitter.parseTweet(text);
+function lengthOf(body, long) {
+  let length = 0;
+  for (const { text, url } of linkParts(
+    body.normalize().replace(/\r\n?/g, "\n"),
+  )) {
+    if (url) length += Math.ceil(Array.from(text).length / 10);
+    else
+      length += long
+        ? Array.from(text).length
+        : twitter.parseTweet(text).weightedLength;
+  }
+  return length;
+}
+export function measure(text) {
+  const weightedLength = lengthOf(text, false);
+  return {
+    weightedLength,
+    valid:
+      weightedLength > 0 &&
+      weightedLength <= 280 &&
+      !twitter.hasInvalidCharacters(text),
+  };
+}
+export const longLength = (body) => lengthOf(body, true);
+
 export function search(q) {
   const args = [];
   const groups = [[]];
@@ -58,6 +83,3 @@ export function search(q) {
     args,
   };
 }
-
-export const longLength = (body) =>
-  Array.from(body.normalize().replace(/\r\n?/g, "\n")).length;

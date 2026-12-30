@@ -35,6 +35,18 @@ try {
   assert.match(await favicon.text(), /lucide-mountain-snow/);
   assert.equal(await page.locator(".screenshots").count(), 0);
   console.log("public read OK");
+  const video = await page.request.get(
+    new URL("/youtube/jNQXAC9IVRw", posts.url()).href,
+  );
+  assert.equal(video.status(), 200);
+  const metadata = await video.json();
+  assert.equal(typeof metadata.title, "string");
+  assert.equal(typeof metadata.author, "string");
+  console.log(
+    metadata.title
+      ? "YouTube title available"
+      : "YouTube thumbnail fallback active",
+  );
   const gallery = api("/posts");
   gallery.catch(() => {});
   await page.getByRole("button", { name: "画像", exact: true }).click();

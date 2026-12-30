@@ -6,7 +6,7 @@ test("Twitter weights", () => {
   assert.equal(measure("あ".repeat(140)).valid, true);
   assert.equal(measure("あ".repeat(140) + "a").valid, false);
   assert.equal(measure("x".repeat(280)).weightedLength, 280);
-  assert.equal(measure("https://example.org/longurl").weightedLength, 23);
+  assert.equal(measure("https://example.org/longurl").weightedLength, 3);
 });
 test("substring, literal wildcard, OR, exclusion, dates in JST", () => {
   const db = new DatabaseSync(":memory:");

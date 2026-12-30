@@ -29,6 +29,41 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
   const candidate =
     now * 1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 1000);
   if (method === "GET") {
+    const video = path.match(/^\/youtube\/([\w-]{11})$/);
+    if (video) {
+      // Query only YouTube's public metadata endpoint, never a user-supplied host.
+      const endpoint = new URL("https://www.youtube.com/oembed");
+      endpoint.searchParams.set(
+        "url",
+        "https://www.youtube.com/watch?v=" + video[1],
+      );
+      endpoint.searchParams.set("format", "json");
+      let title = "",
+        author = "";
+      try {
+        const response = await fetch(endpoint, {
+          redirect: "error",
+          signal: AbortSignal.timeout(3500),
+          cf: { cacheEverything: true, cacheTtl: 86400 },
+        });
+        if (response.ok) {
+          const data = await response.json();
+          if (typeof data.title === "string") title = data.title.slice(0, 200);
+          if (typeof data.author_name === "string")
+            author = data.author_name.slice(0, 100);
+        }
+      } catch {
+        // Unavailable videos still have a working external link.
+      }
+      return Response.json(
+        { title, author },
+        {
+          headers: {
+            "Cache-Control": "public,max-age=" + (title ? 86400 : 300),
+          },
+        },
+      );
+    }
     if (path === "/headers")
       return all(
         "SELECT game,image FROM headers WHERE enabled=1 ORDER BY id DESC",
@@ -306,9 +341,8 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
     files.length > 4 ||
     (!body.trim() && !files.length) ||
     (body &&
-      (long
-        ? longLength(body) > 2000
-        : body.length > 10000 || !measure(body).valid))
+      (body.length > (long ? 40000 : 10000) ||
+        (long ? longLength(body) > 2000 : !measure(body).valid)))
   )
     fail("本文または画像数を確認してください");
   if (

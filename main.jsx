@@ -1,3 +1,4 @@
+import { PostBody } from "./post-body";
 import { useDrafts, hasContent } from "./drafts";
 import { ThreadContext, SectionHandle } from "./threads";
 import {
@@ -892,17 +893,7 @@ function App() {
             </button>
           )}
         </div>
-        <p>
-          {post.body.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
-            i % 2 ? (
-              <a href={part} key={i} target="_blank" rel="noreferrer">
-                {part}
-              </a>
-            ) : (
-              part
-            ),
-          )}
-        </p>
+        <PostBody body={post.body} base={base} />
         {!inViewer && (
           <div className={"photos n" + post.images.length}>
             {post.images.map((_, i) =>
