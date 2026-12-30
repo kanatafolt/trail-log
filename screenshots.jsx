@@ -1,3 +1,4 @@
+import { trash, Bin, binName } from "./screenshot-actions";
 import React, { useEffect, useState, useRef } from "react";
 import { FolderOpen, RefreshCw, Plus, X, FolderX, Images } from "lucide-react";
 
@@ -229,7 +230,15 @@ function Overview({ folder, close, items, count, error, ...props }) {
   );
 }
 
-export function Screenshots({ game, attach, count, busy, error }) {
+export function Screenshots({
+  game,
+  attach,
+  count,
+  busy,
+  error,
+  addHeader,
+  headerGame,
+}) {
   const [folder, setFolder] = useState(null),
     [files, setFiles] = useState([]),
     [loading, load] = useState(false);
@@ -360,6 +369,31 @@ export function Screenshots({ game, attach, count, busy, error }) {
     }
   }
   const [menu, setMenu] = useState(false);
+  const [result, setResult] = useState("");
+  useEffect(() => {
+    if (result) {
+      const timer = setTimeout(() => setResult(""), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [result]);
+  const [bin, showBin] = useState(false),
+    [moving, setMoving] = useState(false);
+  const canTrash = !!folder?.getDirectoryHandle;
+  async function rescan() {
+    snapshots.delete(game);
+    events.dispatchEvent(new CustomEvent("change", { detail: game }));
+  }
+  async function remove(file) {
+    if (moving) return;
+    setMoving(true);
+    try {
+      await trash(folder, file);
+      preview(null);
+      rescan();
+    } finally {
+      setMoving(false);
+    }
+  }
   const [overview, showOverview] = useState(false);
   const [start, preview] = useState(null);
   const controls = useRef();
@@ -410,6 +444,17 @@ export function Screenshots({ game, attach, count, busy, error }) {
                     <FolderOpen />
                     フォルダを再選択
                   </button>
+                  {canTrash && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenu(false);
+                        showBin(true);
+                      }}
+                    >
+                      {binName}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -510,17 +555,41 @@ export function Screenshots({ game, attach, count, busy, error }) {
           />,
           document.body,
         )}
+      {bin &&
+        folder &&
+        createPortal(
+          <Bin folder={folder} close={() => showBin(false)} refresh={rescan} />,
+          document.body,
+        )}
       {start !== null &&
         items[start] &&
         createPortal(
           <Viewer
             items={items}
             start={start}
+            actions={{
+              attach,
+              addHeader: async (files) => {
+                if (await addHeader(files))
+                  setResult(
+                    (headerGame || "すべての投稿") +
+                      " のヘッダーに追加しました",
+                  );
+              },
+              headerGame,
+              disabled: disabled || moving,
+              busy: busy || moving,
+              remove: canTrash ? remove : null,
+            }}
             onClose={() => preview(null)}
             renderReel={(index, select) => (
               <div className="filmstrip">
                 <div className="film-actions">
-                  <small>{error || "添付 " + count + "/4"}</small>
+                  <small>
+                    {error ||
+                      result ||
+                      (moving ? "移動中…" : "添付 " + count + "/4")}
+                  </small>
                   <button
                     type="button"
                     className="primary"

@@ -52,7 +52,7 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
       });
     }
     if (path === "/sections")
-      return all("SELECT * FROM sections ORDER BY id DESC");
+      return all("SELECT * FROM sections ORDER BY position, id DESC");
     if (path === "/posts") {
       let query;
       try {
@@ -97,34 +97,52 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
         source = "feed JOIN posts USING(id)";
         where.length = 0;
       }
+      // Page whole conversations, never splitting a first/last pair across pages.
+      const grouped = p.has("group") && !p.has("thread") && !p.has("media");
+      if (grouped) {
+        prefix +=
+          (guest ? "," : "WITH ") +
+          `conversations AS (
+          SELECT min(posts.id) AS firstId,max(posts.id) AS lastId,count(*) AS total
+          FROM ${source} WHERE ${where.join(" AND ") || "1"}
+          GROUP BY ${guest ? "CASE WHEN hidden THEN -posts.id ELSE coalesce(thread,posts.id) END" : "coalesce(thread,posts.id)"}
+          ${p.get("before") ? "HAVING max(posts.id) < ?" : ""}
+          ORDER BY lastId DESC LIMIT 31
+        ) `;
+        if (p.get("before")) args.push(Number(p.get("before")) || 0);
+        source += " JOIN conversations ON posts.id IN (firstId,lastId)";
+        where.length = 0;
+      }
       for (const key of ["before", "after"]) {
-        if (!p.get(key)) continue;
+        if (grouped || !p.get(key)) continue;
         where.push("posts.id " + (key === "before" ? "<" : ">") + " ?");
         args.push(Number(p.get(key)) || 0);
       }
       const rows = await all(
         prefix +
-          `SELECT posts.*, ${guest ? "feed.hidden," : ""}
+          `SELECT posts.*, ${grouped ? "lastId,total," : ""} ${guest ? "feed.hidden," : ""}
         (SELECT count(*) FROM posts t WHERE t.thread=coalesce(posts.thread,posts.id)) AS replies
         FROM ${source} WHERE ${where.join(" AND ") || "1"}
-        ORDER BY posts.id ${p.get("thread") ? "ASC" : "DESC"} LIMIT 31`,
+        ORDER BY ${grouped ? "lastId DESC,posts.id ASC" : "posts.id " + (p.get("thread") ? "ASC" : "DESC") + " LIMIT 31"}`,
         ...args,
       );
+      const keys = grouped ? [...new Set(rows.map((r) => r.lastId))] : [];
+      const page = grouped
+        ? rows.filter((r) => r.lastId !== keys[30])
+        : rows.slice(0, 30);
       return {
-        posts: rows
-          .slice(0, 30)
-          .map((r) =>
-            r.hidden
-              ? {
-                  id: r.id,
-                  section: r.section,
-                  game: r.game,
-                  hidden: true,
-                  images: [],
-                }
-              : { ...r, images: JSON.parse(r.images) },
-          ),
-        more: rows.length > 30,
+        posts: page.map((r) =>
+          r.hidden
+            ? {
+                id: r.id,
+                section: r.section,
+                game: r.game,
+                hidden: true,
+                images: [],
+              }
+            : { ...r, images: JSON.parse(r.images) },
+        ),
+        more: grouped ? keys.length > 30 : rows.length > 30,
       };
     }
   }
@@ -219,6 +237,20 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
       if (row) await MEDIA.delete(row.image);
       return {};
     }
+  }
+  if (path === "/sections/order" && method === "PUT") {
+    const { ids } = await req.json();
+    if (
+      !Array.isArray(ids) ||
+      !ids.every(Number.isSafeInteger) ||
+      new Set(ids).size !== ids.length
+    )
+      fail("並び順を確認してください");
+    await stmt(
+      "UPDATE sections SET position=ordering.key FROM json_each(?) AS ordering WHERE sections.id=ordering.value",
+      JSON.stringify(ids),
+    ).run();
+    return {};
   }
   if (path.startsWith("/sections")) {
     if (method === "DELETE")

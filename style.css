@@ -1392,3 +1392,104 @@ html {
   color: var(--sub);
   font-size: 13px;
 }
+.manage-header {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+}
+.grip {
+  cursor: grab;
+  touch-action: none;
+  font-size: 22px;
+  padding: 4px;
+}
+.moving {
+  opacity: 0.6;
+  background: var(--tint);
+}
+.destination {
+  outline: 2px dashed var(--accent);
+  border-radius: 8px;
+}
+.timeline article,
+.segment article {
+  cursor: pointer;
+}
+.timeline article p,
+.segment article p {
+  cursor: text;
+}
+.timeline article.linked:before,
+.conversation .segment + .segment:before,
+.history:after {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: -12px;
+  height: 14px;
+  width: 2px;
+  background: var(--accent);
+}
+.conversation,
+.segment {
+  position: relative;
+}
+.segment + .segment {
+  margin-top: 12px;
+}
+.history:after {
+  top: 100%;
+  height: 18px;
+}
+.history .meta button:disabled,
+.history footer button:disabled {
+  opacity: 1;
+  pointer-events: none;
+}
+.fold {
+  font-size: 13px;
+  color: var(--accent);
+  padding: 5px 14px;
+  margin-left: 16px;
+  border-left: 2px dotted var(--accent);
+  border-radius: 0;
+}
+.current {
+  background: var(--tint);
+  border-radius: 10px;
+  padding: 6px;
+}
+.current small {
+  font-weight: 700;
+  color: var(--accent);
+}
+.caption .photos {
+  margin: 5px 0;
+}
+.caption .photos .photo {
+  min-width: 0;
+}
+.image-menu {
+  position: absolute;
+  right: auto;
+  top: 0;
+  width: min(255px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  z-index: 10;
+  color: var(--ink);
+}
+.image-menu small {
+  display: block;
+  font-size: 11px;
+  color: var(--sub);
+  padding: 0 12px 7px;
+  overflow-wrap: anywhere;
+}
+.image-menu button:last-of-type {
+  color: #db5959;
+  border-top: 1px solid var(--edge);
+  border-radius: 0;
+}

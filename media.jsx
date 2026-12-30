@@ -1,3 +1,4 @@
+import { ImageMenu } from "./screenshot-actions";
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ImagePlus, Trash2, X } from "lucide-react";
 export function fileDrop(add) {
@@ -94,8 +95,18 @@ export function HeaderManager({
   );
 }
 
-export function Viewer({ items, start, onClose, renderPost, renderReel }) {
+export function Viewer({
+  items,
+  start,
+  onClose,
+  renderPost,
+  renderReel,
+  actions,
+}) {
   const [index, select] = useState(start);
+  const [point, setPoint] = useState(null);
+  useEffect(() => setPoint(null), [index]);
+
   const ref = useRef(),
     lastWheel = useRef(0);
   const { post, src, url } = items[index];
@@ -106,7 +117,12 @@ export function Viewer({ items, start, onClose, renderPost, renderReel }) {
     const dialog = ref.current;
     dialog.showModal();
     const wheel = (e) => {
-      if (e.target.closest(".caption, .filmstrip") || e.ctrlKey) return;
+      if (
+        dialog.querySelector(".image-menu") ||
+        e.target.closest(".caption, .filmstrip") ||
+        e.ctrlKey
+      )
+        return;
       e.preventDefault();
       const delta =
         Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
@@ -129,7 +145,18 @@ export function Viewer({ items, start, onClose, renderPost, renderReel }) {
       }
       aria-label="画像プレビュー"
       ref={ref}
-      onCancel={onClose}
+      onCancel={(e) => {
+        if (point) {
+          e.preventDefault();
+          setPoint(null);
+        } else onClose();
+      }}
+      onClickCapture={(e) => {
+        if (point && !e.target.closest(".image-menu")) {
+          e.stopPropagation();
+          setPoint(null);
+        }
+      }}
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
           e.preventDefault();
@@ -168,6 +195,14 @@ export function Viewer({ items, start, onClose, renderPost, renderReel }) {
         }}
       >
         <img
+          onContextMenu={
+            actions
+              ? (e) => {
+                  e.preventDefault();
+                  setPoint({ x: e.clientX, y: e.clientY });
+                }
+              : undefined
+          }
           draggable={false}
           key={url || src}
           src={url || media(src)}
@@ -195,6 +230,14 @@ export function Viewer({ items, start, onClose, renderPost, renderReel }) {
           </>
         )}
       </div>
+      {point && (
+        <ImageMenu
+          point={point}
+          close={() => setPoint(null)}
+          item={items[index]}
+          actions={actions}
+        />
+      )}
       {renderReel?.(index, select)}
       {post && (
         <div className="caption" key={post.id}>

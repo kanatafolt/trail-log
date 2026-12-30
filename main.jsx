@@ -1,3 +1,5 @@
+import { useDrafts, hasContent } from "./drafts";
+import { ThreadContext, SectionHandle } from "./threads";
 import {
   Banner,
   GrowingInput,
@@ -111,7 +113,6 @@ function App() {
     [error, warn] = state("");
   const [sections, setSections] = state([]),
     [special, editSpecial] = state(fresh),
-    [inline, editInline] = state(fresh),
     [activity, setActivity] = state([]),
     [now, tick] = state(Date.now),
     [notice, notify] = state(""),
@@ -129,9 +130,29 @@ function App() {
   const [version, refresh] = state(0);
   const game = filter.game || "",
     section = filter.section || "";
-  const separate = modal === "manage" || modal === "post";
-  const edit = separate ? editSpecial : editInline;
+  const separate = modal === "post";
+  const [management, setManagement] = state(null);
+  const latest = (g) => activity.find((a) => a.game === g);
+  const currentSection = sections.find((s) => s.id == section);
+  const [follow, setFollow] = state("game");
+  const drafts = useDrafts(
+    admin,
+    game || currentSection?.game || "",
+    section || (follow === "game" && game ? latest(game)?.section : "") || "",
+    warn,
+  );
+  const inline = drafts.inline;
   const draft = separate ? special : inline;
+  const dirtyReply = separate && !!special.thread && hasContent(special);
+  useEffect(() => {
+    if (!dirtyReply) return;
+    const guard = (e) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [dirtyReply]);
   const visual = themeFor(game);
   const [headers, setHeaders] = state([]);
   const banners = React.useMemo(() => {
@@ -165,7 +186,7 @@ function App() {
   function focusComposer(scroll) {
     const composer = document.querySelector(".composer");
     if (scroll) {
-      const y = composer.getBoundingClientRect().top + window.scrollY;
+      const y = composer.getBoundingClientRect().top + window.scrollY - 12;
       keepHeight(y);
       window.scrollTo(0, y);
     }
@@ -197,20 +218,6 @@ function App() {
     };
   }, [admin]);
 
-  const latest = (g) => activity.find((a) => a.game === g);
-  const currentSection = sections.find((s) => s.id == section);
-  const [follow, setFollow] = state("game");
-  useEffect(() => {
-    if (follow)
-      editInline((d) => ({
-        ...d,
-        game: game || currentSection?.game || "",
-        section:
-          section ||
-          (follow === "game" && game ? latest(game)?.section : "") ||
-          "",
-      }));
-  }, [follow, game, section, activity, currentSection]);
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 60000);
     const hide = () => menuFor(null);
@@ -233,6 +240,11 @@ function App() {
   }, [visual]);
   const close = () => {
     if (!busy) {
+      if (
+        dirtyReply &&
+        !confirm("スレッドへの追記内容は失われます。閉じますか？")
+      )
+        return;
       if (modal === "post")
         special.images.forEach((img) => {
           if (img.url) URL.revokeObjectURL(img.url);
@@ -247,6 +259,7 @@ function App() {
     warn("");
     try {
       await fn();
+      return true;
     } catch (e) {
       warn(e.message);
     } finally {
@@ -264,6 +277,7 @@ function App() {
       const f = readRoute();
       if (location.search !== lastQuery.current) {
         setFollow("game");
+        drafts.follow(f.game, f.section || undefined);
         lastQuery.current = location.search;
       }
       setFilter((prev) => {
@@ -338,6 +352,7 @@ function App() {
     const params = new URLSearchParams(thread ? { thread } : filter);
     if (visibility !== null) params.set("visible", visibility);
     if (gallery) params.set("media", "1");
+    else if (!thread) params.set("group", "1");
     if (append) params.set(thread ? "after" : "before", posts.at(-1).id);
     try {
       const result = await request("/posts?" + params);
@@ -384,12 +399,10 @@ function App() {
       const mode = sync === "section" ? "section" : "game";
       setFollow(mode);
       const g = f.game || sections.find((s) => s.id == f.section)?.game || "";
-      editInline((d) => ({
-        ...d,
-        game: g,
-        section:
-          f.section || (g && mode === "game" ? latest(g)?.section : "") || "",
-      }));
+      drafts.follow(
+        g,
+        mode === "section" || f.section ? f.section || "" : undefined,
+      );
     }
     view(null);
     const url = route(f);
@@ -413,13 +426,30 @@ function App() {
       images: reply ? [] : post.images || [],
       id: reply ? null : post.id,
       thread: reply ? post.thread || post.id : null,
+      parent: reply ? post : null,
     });
     warn("");
     show("post");
   }
   function change(patch) {
-    if (!separate && ("game" in patch || "section" in patch)) setFollow(false);
-    edit((prev) => ({ ...prev, ...patch }));
+    if (separate) editSpecial((prev) => ({ ...prev, ...patch }));
+    else drafts.change(patch);
+  }
+  function moveSection(id, to) {
+    const sorted = [...sections];
+    const index = sorted.findIndex((s) => s.id === to);
+    sorted.splice(
+      index,
+      0,
+      ...sorted.splice(
+        sorted.findIndex((s) => s.id === id),
+        1,
+      ),
+    );
+    run(async () => {
+      await request("/sections/order", "PUT", { ids: sorted.map((s) => s.id) });
+      setSections(sorted);
+    });
   }
   function submit() {
     if (
@@ -443,7 +473,7 @@ function App() {
       if (!draft.id) focusAfter.current = true;
       if (!separate) {
         keepHeight();
-        editInline((prev) => ({ ...prev, body: "", images: [], long: false }));
+        drafts.clear();
         notify("投稿しました");
       } else if (!draft.id && !draft.thread) {
         notify("投稿しました");
@@ -474,7 +504,7 @@ function App() {
   }
   function uploadHeaders(files) {
     if (busy || !files.length) return;
-    run(async () => {
+    return run(async () => {
       for (const file of files) {
         const { blob } = await optimizeImage(file);
         const data = new FormData();
@@ -530,12 +560,12 @@ function App() {
       ? "スレッド"
       : "投稿の詳細"
     : secName(section) || game || (filter.q ? "検索結果" : "すべての投稿");
-  const imageButton = (post, i) => (
+  const imageButton = (post, i, isolated = false) => (
     <button
       key={post.images[i]}
       className="photo"
       onClick={() => {
-        const items = (gallery ? posts : [post])
+        const items = (gallery && !isolated ? posts : [post])
           .filter((p) => admin || !p.section || visible.includes(p.section))
           .flatMap((p) => p.images.map((src) => ({ post: p, src })));
         view({
@@ -580,18 +610,9 @@ function App() {
           <button
             title="セクションを追加"
             disabled={busy}
-            onClick={() => {
-              const name = prompt("新規セクション名");
-              if (name)
-                run(async () => {
-                  const s = await request("/sections", "POST", {
-                    game: draft.game,
-                    name,
-                  });
-                  change({ section: s.id });
-                  update();
-                });
-            }}
+            onClick={() =>
+              setManagement({ game: draft.game, fromEditor: true })
+            }
           >
             <Plus />
           </button>
@@ -682,6 +703,8 @@ function App() {
           <Screenshots
             key={draft.game}
             game={draft.game}
+            addHeader={uploadHeaders}
+            headerGame={game}
             attach={attach}
             count={draft.images.length}
             busy={busy}
@@ -691,31 +714,64 @@ function App() {
       </fieldset>
     );
   };
-  function renderPost(post, inViewer = false) {
-    const menuKey = (inViewer ? "viewer" : "feed") + post.id;
+  const pendingDetail = useRef();
+  function renderPost(
+    post,
+    inViewer = false,
+    context = "feed",
+    connected = false,
+  ) {
+    const historyOnly =
+      context === "history" || (context === "caption" && modal === "post");
+
+    const menuKey = context + post.id;
     function detail() {
       view(null);
       grid(false);
-      location.hash = post.id;
+      if (location.hash === "#" + post.id)
+        document
+          .getElementById("entry-" + post.id)
+          ?.scrollIntoView({ block: "nearest" });
+      else location.hash = post.id;
     }
     return (
       <article
         key={post.id}
-        id={inViewer ? undefined : "entry-" + post.id}
+        id={context !== "feed" ? undefined : "entry-" + post.id}
+        className={connected ? "linked" : ""}
+        onPointerDown={() => clearTimeout(pendingDetail.current)}
+        onClick={(e) => {
+          if (
+            historyOnly ||
+            e.target.closest("a,button,.actions") ||
+            !window.getSelection().isCollapsed
+          )
+            return;
+          if (e.target.closest("p")) {
+            const el = e.currentTarget;
+            if (e.detail <= 1)
+              pendingDetail.current = setTimeout(() => {
+                if (el.isConnected && window.getSelection().isCollapsed)
+                  detail();
+              }, 300);
+          } else detail();
+        }}
         style={{ "--stripe": themeFor(post.game)?.color }}
         aria-label={post.game || "Trail Log"}
       >
-        <button
-          className="dots"
-          aria-label="投稿メニュー"
-          aria-expanded={actions === menuKey}
-          onClick={(e) => {
-            e.stopPropagation();
-            menuFor(actions === menuKey ? null : menuKey);
-          }}
-        >
-          <Ellipsis />
-        </button>
+        {!historyOnly && (
+          <button
+            className="dots"
+            aria-label="投稿メニュー"
+            aria-expanded={actions === menuKey}
+            onClick={(e) => {
+              e.stopPropagation();
+              menuFor(actions === menuKey ? null : menuKey);
+            }}
+          >
+            <Ellipsis />
+          </button>
+        )}
         {actions === menuKey && (
           <div className="actions">
             <button onClick={detail}>
@@ -752,13 +808,17 @@ function App() {
         )}
 
         <div className="row meta">
-          <button onClick={() => choose({ game: post.game }, true)}>
+          <button
+            disabled={historyOnly}
+            onClick={() => choose({ game: post.game }, true)}
+          >
             <Badge game={post.game} />
             {post.game || "Trail Log"}
           </button>
           {post.section && (
             <button
               className="chip"
+              disabled={historyOnly}
               onClick={() =>
                 choose({ game: post.game, section: post.section }, true)
               }
@@ -781,11 +841,13 @@ function App() {
         </p>
         {!inViewer && (
           <div className={"photos n" + post.images.length}>
-            {post.images.map((_, i) => imageButton(post, i))}
+            {post.images.map((_, i) =>
+              imageButton(post, i, context !== "feed"),
+            )}
           </div>
         )}
         <footer>
-          <button title="詳細" onClick={detail}>
+          <button title="詳細" disabled={historyOnly} onClick={detail}>
             <time
               dateTime={new Date(post.created).toISOString()}
               title={dateLabel(post.created, now, true)}
@@ -795,12 +857,12 @@ function App() {
             </time>
           </button>
           {(post.thread || post.replies > 0) && (
-            <button title="スレッド" onClick={detail}>
+            <button title="スレッド" disabled={historyOnly} onClick={detail}>
               <MessagesSquare />
               {post.replies}
             </button>
           )}
-          {admin && (
+          {admin && !historyOnly && (
             <button title="続きを投稿" onClick={() => compose(post, true)}>
               <Plus />
             </button>
@@ -957,8 +1019,7 @@ function App() {
             <button
               onClick={() => {
                 toggle(false);
-                editSpecial({ ...fresh(), game });
-                show("manage");
+                setManagement({ game });
               }}
             >
               <Plus />
@@ -1007,7 +1068,7 @@ function App() {
               )}
             </div>
           )}
-          {admin && (
+          {admin && drafts.ready && (
             <section className="composer">
               {thread && <small>新しい投稿</small>}
               {editor(inline)}
@@ -1053,7 +1114,7 @@ function App() {
             <button
               className="primary write"
               onClick={() => focusComposer(true)}
-              disabled={busy}
+              disabled={busy || !drafts.ready}
             >
               <Feather />
               投稿する
@@ -1090,7 +1151,7 @@ function App() {
             )
           )}
           <div className={gallery ? "gallery" : "timeline"}>
-            {posts.map((post) =>
+            {posts.map((post, i) =>
               post.hidden ||
               (!admin && post.section && !visible.includes(post.section)) ? (
                 <Spoiler
@@ -1102,7 +1163,23 @@ function App() {
               ) : gallery ? (
                 post.images.map((_, i) => imageButton(post, i))
               ) : (
-                renderPost(post)
+                <React.Fragment key={post.id}>
+                  {!thread && post.total > 2 && post.id === post.lastId && (
+                    <button
+                      className="fold"
+                      onClick={() => (location.hash = post.id)}
+                    >
+                      途中の{post.total - 2}件を表示
+                    </button>
+                  )}
+                  {renderPost(
+                    post,
+                    false,
+                    "feed",
+                    i > 0 &&
+                      (!!thread || (post.total > 1 && post.lastId === post.id)),
+                  )}
+                </React.Fragment>
               ),
             )}
           </div>
@@ -1138,7 +1215,6 @@ function App() {
               preferences: "ネタバレ表示設定",
               login: "投稿モードにログイン",
               headers: "ヘッダー管理",
-              manage: "セクション管理",
               search: "高度な検索",
               post: draft.id
                 ? "投稿を編集"
@@ -1240,76 +1316,126 @@ function App() {
               <button className="primary">検索</button>
             </form>
           )}
-          {modal === "manage" && gameSelect(draft)}
-          {modal === "manage" && (
+          {modal === "post" && (
             <>
-              <form
-                className="row"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const el = e.target;
-                  run(async () => {
-                    await request("/sections", "POST", {
-                      game: draft.game,
-                      name: el.section.value,
-                    });
-                    el.reset();
-                    update();
-                  });
-                }}
-              >
-                <input
-                  name="section"
-                  placeholder="新規セクション名"
-                  required
-                  maxLength={150}
+              {special.parent && (
+                <ThreadContext
+                  key={special.parent.id}
+                  post={special.parent}
+                  request={request}
+                  visibility={null}
+                  renderPost={renderPost}
+                  reply
                 />
-                <button disabled={busy}>追加</button>
-              </form>
-              {available(draft.game).map((s) => (
-                <div className="line" key={s.id}>
-                  <span>{s.name}</span>
-                  <button
-                    title="名前を変更"
-                    disabled={busy}
-                    onClick={() => {
-                      const name = prompt("セクション名を変更", s.name);
-                      if (name !== null && name !== s.name)
-                        run(async () => {
-                          await request("/sections/" + s.id, "PUT", { name });
-                          update();
-                        });
-                    }}
-                  >
-                    <PenLine />
-                  </button>
-                  <button
-                    aria-label="削除"
-                    onClick={() => {
-                      if (
-                        confirm("セクションを削除しますか？ 投稿は残ります。")
-                      )
-                        run(async () => {
-                          await request("/sections/" + s.id, "DELETE");
-                          if (inline.section == s.id)
-                            editInline((d) => ({ ...d, section: "" }));
-                          if (section == s.id)
-                            choose({ ...filter, section: "" });
-                          update();
-                        });
-                    }}
-                  >
-                    <Trash2 />
-                  </button>
-                </div>
-              ))}
+              )}
+              {editor(special)}
             </>
           )}
-          {modal === "post" && editor(special)}
+        </Modal>
+      )}
+      {management && (
+        <Modal
+          title="セクション管理"
+          close={() => {
+            if (!busy) {
+              setManagement(null);
+              warn("");
+            }
+          }}
+        >
+          {feedback}
+          <select
+            aria-label="管理するゲーム"
+            value={management.game}
+            onChange={(e) =>
+              setManagement({ ...management, game: e.target.value })
+            }
+          >
+            <option value="">ゲームなし</option>
+            {games.map((g) => (
+              <option key={g}>{g}</option>
+            ))}
+          </select>
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const el = e.target;
+              run(async () => {
+                const created = await request("/sections", "POST", {
+                  game: management.game,
+                  name: el.section.value,
+                });
+                if (
+                  management.fromEditor &&
+                  (!management.game || draft.game === management.game)
+                )
+                  change({ section: created.id });
+                el.reset();
+                update();
+              });
+            }}
+          >
+            <input
+              name="section"
+              placeholder="新規セクション名"
+              required
+              maxLength={150}
+            />
+            <button disabled={busy}>追加</button>
+          </form>
+          {available(management.game).map((s) => (
+            <div className="line" key={s.id} data-section={s.id}>
+              <SectionHandle section={s} move={moveSection} busy={busy} />
+              <span>{s.name}</span>
+              <button
+                title="名前を変更"
+                disabled={busy}
+                onClick={() => {
+                  const name = prompt("セクション名を変更", s.name);
+                  if (name !== null && name !== s.name)
+                    run(async () => {
+                      await request("/sections/" + s.id, "PUT", { name });
+                      update();
+                    });
+                }}
+              >
+                <PenLine />
+              </button>
+              <button
+                aria-label="削除"
+                onClick={() => {
+                  if (confirm("セクションを削除しますか？ 投稿は残ります。"))
+                    run(async () => {
+                      await request("/sections/" + s.id, "DELETE");
+                      drafts.removeSection(s.id);
+                      if (special.section == s.id)
+                        editSpecial((d) => ({ ...d, section: "" }));
+                      if (section == s.id) choose({ ...filter, section: "" });
+                      update();
+                    });
+                }}
+              >
+                <Trash2 />
+              </button>
+            </div>
+          ))}
         </Modal>
       )}
       {zoom && (
-        <Viewer {...zoom} onClose={() => view(null)} renderPost={renderPost} />
+        <Viewer
+          {...zoom}
+          onClose={() => view(null)}
+          renderPost={(post) => (
+            <ThreadContext
+              key={post.id}
+              post={post}
+              request={request}
+              visibility={visibility}
+              renderPost={renderPost}
+            />
+          )}
+        />
       )}
     </>
   );

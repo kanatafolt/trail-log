@@ -66,7 +66,7 @@ try {
   await p.locator(".write").click();
   const top = () =>
     p.locator(".composer").evaluate((el) => el.getBoundingClientRect().top);
-  assert(Math.abs(await top()) <= 1);
+  assert(Math.abs((await top()) - 12) <= 1);
   await input.fill("あ\n".repeat(20));
   assert(
     await input.evaluate(
@@ -82,7 +82,7 @@ try {
   assert(await input.evaluate((el) => el.clientHeight < 50));
   await p.evaluate(() => scrollTo(0, 1250));
   await p.locator(".write").click();
-  assert(Math.abs(await top()) <= 1);
+  assert(Math.abs((await top()) - 12) <= 1);
   const y = () => p.evaluate(() => scrollY);
   const from = await y();
   await p.locator(".switch button").last().click();

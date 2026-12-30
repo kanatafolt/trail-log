@@ -55,5 +55,31 @@ test("guest feeds group spoilers before pagination and omit hidden content", asy
     28,
   );
   assert.equal((await get("before=63")).posts[0].body, "感想62");
+  const grouped = await get("group=1");
+  assert.deepEqual(
+    grouped.posts.map((p) => p.id),
+    [1, 65],
+  );
+  assert.equal(grouped.posts[0].total, 65);
+  assert.equal(grouped.more, false);
+  const guest = await get("group=1&visible=");
+  assert.deepEqual(
+    guest.posts.map((p) => p.id),
+    [1, 65, 64, 23],
+  );
+  assert.ok(guest.posts[2].hidden);
+  db.exec("UPDATE posts SET thread=NULL WHERE id BETWEEN 2 AND 62");
+  const latest = await get("group=1&visible=1,2");
+  assert.equal(latest.more, true);
+  assert.equal(latest.posts.length, 31);
+  assert.deepEqual(
+    latest.posts.slice(0, 3).map((p) => p.id),
+    [1, 65, 62],
+  );
+  const older = await get(
+    "group=1&visible=1,2&before=" + latest.posts.at(-1).id,
+  );
+  assert.equal(older.posts[0].id, 33);
+  assert.ok(older.posts.every((p) => !p.thread && p.id !== 1));
   db.close();
 });
