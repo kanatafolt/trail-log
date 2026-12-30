@@ -1421,16 +1421,10 @@ html {
 .segment article p {
   cursor: text;
 }
-.timeline article.linked:before,
-.conversation .segment + .segment:before,
-.history:after {
-  content: "";
-  position: absolute;
-  left: 15px;
-  top: -12px;
-  height: 14px;
-  width: 2px;
-  background: var(--accent);
+/* The rail is behind both opaque cards, including at rounded corners. */
+.timeline,
+.conversation {
+  isolation: isolate;
 }
 .conversation,
 .segment {
@@ -1439,9 +1433,39 @@ html {
 .segment + .segment {
   margin-top: 12px;
 }
-.history:after {
-  top: 100%;
-  height: 18px;
+.timeline article.linked::before,
+.conversation .segment + .segment::before,
+.history::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: 21px;
+  top: -18px;
+  height: 26px;
+  width: 6px;
+  background: color-mix(in srgb, var(--stripe, var(--accent)) 55%, var(--edge));
+}
+.conversation .segment + .segment::before {
+  left: 25px;
+}
+.caption .segment {
+  background: var(--paper);
+}
+.history::after {
+  left: 25px;
+  top: calc(100% - 8px);
+  height: 24px;
+}
+.fixed-target {
+  flex-wrap: wrap;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.fixed-target .badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
 }
 .history .meta button:disabled,
 .history footer button:disabled {
@@ -1452,11 +1476,29 @@ html {
   font-size: 13px;
   color: var(--accent);
   padding: 5px 14px;
-  margin-left: 16px;
-  border-left: 2px dotted var(--accent);
+  margin-left: 25px;
+  border-left: 6px solid color-mix(in srgb, var(--accent) 55%, var(--edge));
   border-radius: 0;
 }
-.current {
+.timeline .fold {
+  position: relative;
+  border: 0;
+  padding-left: 20px;
+}
+.timeline .fold::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -14px;
+  bottom: -14px;
+  width: 6px;
+  background: color-mix(in srgb, var(--accent) 55%, var(--edge));
+  z-index: -1;
+}
+.timeline .fold + .linked::before {
+  display: none;
+}
+.caption .current {
   background: var(--tint);
   border-radius: 10px;
   padding: 6px;
@@ -1487,9 +1529,4 @@ html {
   color: var(--sub);
   padding: 0 12px 7px;
   overflow-wrap: anywhere;
-}
-.image-menu button:last-of-type {
-  color: #db5959;
-  border-top: 1px solid var(--edge);
-  border-radius: 0;
 }

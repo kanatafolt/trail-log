@@ -89,21 +89,33 @@ try {
   }
   await pop("投稿に追加");
   await box.locator(".thumb").waitFor();
-  // Force the copy-and-verify path used by file systems without native moves.
-  await p.evaluate(() =>
-    Object.defineProperty(FileSystemFileHandle.prototype, "move", {
-      value: undefined,
-    }),
+  await p.locator(".stage img").click({ button: "right" });
+  assert.equal(
+    await p
+      .locator(".image-menu")
+      .getByText(/削除|ごみ箱|エクスプローラー/)
+      .count(),
+    0,
   );
-  await pop("ごみ箱に移動");
-  await p.locator(".viewer").waitFor({ state: "detached" });
-  await shots.nth(1).waitFor({ state: "detached" });
-  await box.locator("[aria-label=フォルダメニュー]").click();
-  await box.getByText("Trail Log ごみ箱").click();
-  await p.getByText("元に戻す", { exact: true }).click();
-  await shots.nth(1).waitFor();
-  await p.locator("dialog [aria-label=閉じる]").click();
-  console.log("trash and restore OK");
+  await p.keyboard.press("Escape");
+  await p.locator(".viewer .dismiss").click();
+  await p.evaluate(async () => {
+    const dir = await window.showDirectoryPicker();
+    const index = await dir.getFileHandle(".trail-log-created.json", {
+      create: true,
+    });
+    const output = await index.createWritable();
+    await output.write(
+      JSON.stringify({
+        format: "trail-log-created-v1",
+        created: { "one.png": 2000, "two.png": 1000 },
+      }),
+    );
+    await output.close();
+  });
+  await box.locator("[aria-label=スクリーンショットを更新]").click();
+  await shots.first().locator("img[alt='one.png']").waitFor();
+  console.log("creation order and screenshot menu OK");
   const text = box.locator("textarea");
   await text.fill("game1");
   const choose = async (name) =>
@@ -116,7 +128,7 @@ try {
   await box.locator(".thumb").waitFor();
   await game.selectOption("NTE");
   assert.equal(await text.inputValue(), "game1");
-  assert.equal(await game.inputValue(), "原神");
+  assert.equal(await game.inputValue(), "NTE");
   await p.reload();
   await box.locator(".thumb").waitFor();
   assert.equal(await text.inputValue(), "game1");
@@ -127,8 +139,20 @@ try {
   await p.reload();
   await text.waitFor();
   assert.equal(await text.inputValue(), "game2");
-  await choose("NTE");
+  assert.equal(await game.inputValue(), "白銀の城");
+  await choose("すべての投稿");
   assert.equal(await text.inputValue(), "");
+  await text.fill("top");
+  await game.selectOption("NTE");
+  await choose("NTE");
+  assert.equal(await text.inputValue(), "game2");
+  assert.equal(await game.inputValue(), "白銀の城");
+  await choose("原神");
+  assert.equal(await text.inputValue(), "game1");
+  assert.equal(await game.inputValue(), "NTE");
+  await choose("すべての投稿");
+  assert.equal(await text.inputValue(), "top");
+  assert.equal(await game.inputValue(), "NTE");
   console.log("drafts OK");
 } finally {
   await browser.close();

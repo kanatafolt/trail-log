@@ -34,12 +34,32 @@ try {
     const data = new FormData();
     data.set("body", body);
     data.set("game", game);
-    if (ids.length) data.set("thread", ids[0]);
-    data.append(
-      "images",
-      new Blob([Buffer.from(webp, "base64")], { type: "image/webp" }),
-    );
+    if (ids.length) {
+      data.set("thread", ids[0]);
+      data.set("parent", ids.at(-1));
+    }
+    for (let i = 0; i < [1, 0, 2][ids.length]; i++)
+      data.append(
+        "images",
+        new Blob([Buffer.from(webp, "base64")], { type: "image/webp" }),
+      );
     ids.push((await api("posts", data)).id);
+  }
+  for (const [parent, target] of [
+    [ids[0], game],
+    [ids[2], "NTE"],
+  ]) {
+    const data = new FormData();
+    data.set("thread", ids[0]);
+    data.set("parent", parent);
+    data.set("game", target);
+    data.set("body", "拒否テスト");
+    const result = await fetch("http://localhost:8787/posts", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token },
+      body: data,
+    });
+    assert.equal(result.status, 409);
   }
   await p.goto("http://localhost:5173/trail-log/?game=genshin", {
     timeout: 50000,
@@ -58,7 +78,10 @@ try {
   const posts = p.locator(".timeline article");
   await p.locator(".fold").waitFor();
   assert.equal(await posts.count(), 2);
-  await posts.first().locator("[title=続きを投稿]").click();
+  assert.equal(await posts.first().locator("[title=続きを投稿]").count(), 0);
+  await posts.last().locator("[title=続きを投稿]").click();
+  assert.equal(await p.locator("dialog select").count(), 0);
+  await p.locator("dialog .fixed-target").getByText(game).waitFor();
   await p.locator(".history .fold").waitFor();
   assert.equal(await p.locator(".history p").innerText(), "最後の投稿");
   await p.locator(".history p").click();
@@ -76,7 +99,25 @@ try {
   await posts.first().locator(".photo").click();
   await p.locator(".caption .current").waitFor();
   assert.equal(await p.locator(".caption .photo").count(), 2);
+  await p.locator(".caption .photo").first().click();
+  await p.locator(".stage span").getByText("1 / 2").waitFor();
+  const wheel = () =>
+    p.locator(".stage").dispatchEvent("wheel", { deltaY: 100 });
+  await wheel();
+  await p.waitForTimeout(400);
+  assert.equal(await p.locator(".stage span").innerText(), "2 / 2");
+  await p.locator(".viewer .dismiss").click();
+  await posts.last().locator(".photo").first().click();
+  await p.locator(".caption .photo").first().click();
+  await wheel();
+  await p.waitForTimeout(400);
+  assert.equal(await p.locator(".stage img").count(), 1);
+  assert.equal(await p.locator(".stage span").count(), 0);
+  console.log("wheel across threads 1 -> 2 -> 1 OK");
   await p.locator(".caption p").nth(1).click();
+  await p.waitForTimeout(400);
+  assert(!p.url().includes("#"));
+  await p.locator(".caption time").nth(1).click();
   await p.waitForURL("**#" + ids[1]);
   await posts.nth(2).waitFor();
   assert.equal(await p.locator(".timeline .linked").count(), 2);

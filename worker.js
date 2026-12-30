@@ -121,6 +121,7 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
       const rows = await all(
         prefix +
           `SELECT posts.*, ${grouped ? "lastId,total," : ""} ${guest ? "feed.hidden," : ""}
+        EXISTS(SELECT 1 FROM posts t WHERE t.thread=coalesce(posts.thread,posts.id) AND t.id>posts.id) AS hasNext,
         (SELECT count(*) FROM posts t WHERE t.thread=coalesce(posts.thread,posts.id)) AS replies
         FROM ${source} WHERE ${where.join(" AND ") || "1"}
         ORDER BY ${grouped ? "lastId DESC,posts.id ASC" : "posts.id " + (p.get("thread") ? "ASC" : "DESC") + " LIMIT 31"}`,
@@ -298,6 +299,7 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
   const game = data.get("game") || "";
   const section = Number(data.get("section")) || null;
   const thread = Number(data.get("thread")) || null;
+  const parent = Number(data.get("parent")) || null;
   const long = data.get("long") === "1";
   const files = data.getAll("images");
   if (
@@ -320,15 +322,8 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
       ).first()))
   )
     fail("分類を確認してください");
-  if (
-    !id &&
-    thread &&
-    !(await stmt(
-      "SELECT 1 FROM posts WHERE coalesce(thread,id)=?",
-      thread,
-    ).first())
-  )
-    fail("スレッドがありません");
+  if (!id && !!thread !== !!parent) fail("追記元を確認してください", 409);
+  const changed = old && (old.game !== game || old.section !== section);
   const images = [],
     uploads = [];
   for (const file of files) {
@@ -359,19 +354,40 @@ async function api(req, { DB, MEDIA, TRAIL_LOG_ADMIN_TOKEN: secret }) {
     result = await (
       id
         ? stmt(
-            "UPDATE posts SET body=?,game=?,section=?,images=?,long=?,edited=? WHERE id=? AND images=? RETURNING id",
+            `UPDATE posts SET body=?,game=?,section=?,images=?,long=?,edited=?
+            WHERE id=? AND images=? AND game=? AND section IS ?
+            ${changed ? "AND thread IS NULL AND NOT EXISTS(SELECT 1 FROM posts WHERE thread=?)" : ""}
+            RETURNING id`,
             ...values,
             id,
             old.images,
+            old.game,
+            old.section,
+            ...(changed ? [id] : []),
           )
         : stmt(
-            `INSERT INTO posts(id,body,game,section,images,long,created,thread) VALUES (${nextId("posts")},?,?,?,?,?,?,?) RETURNING id`,
+            `INSERT INTO posts(id,body,game,section,images,long,created,thread) SELECT ${nextId("posts")},?,?,?,?,?,?,?
+            ${
+              thread
+                ? `WHERE EXISTS (
+              SELECT 1 FROM posts WHERE id=? AND game=? AND section IS ? AND coalesce(thread,id)=?
+              AND id=(SELECT max(id) FROM posts WHERE coalesce(thread,id)=?)
+            )`
+                : ""
+            } RETURNING id`,
             candidate,
             ...values,
             thread,
+            ...(thread ? [parent, game, section, thread, thread] : []),
           )
     ).first();
-    if (!result) fail("再読み込みしてください", 409);
+    if (!result)
+      fail(
+        thread
+          ? "スレッドの末尾または分類が変わりました。最新の投稿から追記してください。"
+          : "投稿の分類を変更できません。再読み込みしてください。",
+        409,
+      );
   } catch (e) {
     if (uploads.length) await MEDIA.delete(uploads.map(([k]) => k));
     throw e;

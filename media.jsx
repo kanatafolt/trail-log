@@ -110,6 +110,7 @@ export function Viewer({
   const ref = useRef(),
     lastWheel = useRef(0);
   const { post, src, url } = items[index];
+  const wheelStep = React.useEffectEvent(step);
   function step(n) {
     select((i) => Math.max(0, Math.min(items.length - 1, i + n)));
   }
@@ -128,7 +129,7 @@ export function Viewer({
         Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       if (Math.abs(delta) < 2) return;
       const now = Date.now();
-      if (now - lastWheel.current > 220) step(Math.sign(delta));
+      if (now - lastWheel.current > 220) wheelStep(Math.sign(delta));
       lastWheel.current = now;
     };
     dialog.addEventListener("wheel", wheel, { passive: false });

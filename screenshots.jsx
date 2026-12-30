@@ -1,4 +1,4 @@
-import { trash, Bin, binName } from "./screenshot-actions";
+import { screenshotTime, indexName, readCreated } from "./screenshot-time";
 import React, { useEffect, useState, useRef } from "react";
 import { FolderOpen, RefreshCw, Plus, X, FolderX, Images } from "lucide-react";
 
@@ -22,7 +22,7 @@ import placeholder from "./loading.svg";
 const snapshots = new Map();
 const memory = new WeakMap();
 
-function newest(files) {
+function newest(files, created) {
   return files
     .filter(
       (f) =>
@@ -30,13 +30,16 @@ function newest(files) {
     )
     .sort(
       (a, b) =>
-        b.lastModified - a.lastModified ||
+        screenshotTime(b, created) - screenshotTime(a, created) ||
         b.name.localeCompare(a.name, undefined, { numeric: true }),
     )
     .slice(0, limit);
 }
 
 async function readFolder(handle, cancelled) {
+  const created = await readCreated(async () =>
+    (await handle.getFileHandle(indexName)).getFile(),
+  );
   let files = [],
     batch = [];
   async function collect() {
@@ -49,7 +52,7 @@ async function readFolder(handle, cancelled) {
         }
       }),
     );
-    files = newest([...files, ...results]);
+    files = newest([...files, ...results], created);
     batch = [];
   }
   for await (const entry of handle.values()) {
@@ -376,24 +379,6 @@ export function Screenshots({
       return () => clearTimeout(timer);
     }
   }, [result]);
-  const [bin, showBin] = useState(false),
-    [moving, setMoving] = useState(false);
-  const canTrash = !!folder?.getDirectoryHandle;
-  async function rescan() {
-    snapshots.delete(game);
-    events.dispatchEvent(new CustomEvent("change", { detail: game }));
-  }
-  async function remove(file) {
-    if (moving) return;
-    setMoving(true);
-    try {
-      await trash(folder, file);
-      preview(null);
-      rescan();
-    } finally {
-      setMoving(false);
-    }
-  }
   const [overview, showOverview] = useState(false);
   const [start, preview] = useState(null);
   const controls = useRef();
@@ -444,17 +429,6 @@ export function Screenshots({
                     <FolderOpen />
                     フォルダを再選択
                   </button>
-                  {canTrash && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenu(false);
-                        showBin(true);
-                      }}
-                    >
-                      {binName}
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -506,7 +480,7 @@ export function Screenshots({
             webkitdirectory=""
             hidden
             multiple
-            onChange={(e) => {
+            onChange={async (e) => {
               const all = [...e.target.files];
               e.target.value = "";
               if (all.length)
@@ -515,6 +489,13 @@ export function Screenshots({
                   files: newest(
                     all.filter(
                       (f) => f.webkitRelativePath.split("/").length === 2,
+                    ),
+                    await readCreated(() =>
+                      all.find(
+                        (f) =>
+                          f.name === indexName &&
+                          f.webkitRelativePath.split("/").length === 2,
+                      ),
                     ),
                   ),
                 });
@@ -555,12 +536,6 @@ export function Screenshots({
           />,
           document.body,
         )}
-      {bin &&
-        folder &&
-        createPortal(
-          <Bin folder={folder} close={() => showBin(false)} refresh={rescan} />,
-          document.body,
-        )}
       {start !== null &&
         items[start] &&
         createPortal(
@@ -577,19 +552,14 @@ export function Screenshots({
                   );
               },
               headerGame,
-              disabled: disabled || moving,
-              busy: busy || moving,
-              remove: canTrash ? remove : null,
+              disabled,
+              busy,
             }}
             onClose={() => preview(null)}
             renderReel={(index, select) => (
               <div className="filmstrip">
                 <div className="film-actions">
-                  <small>
-                    {error ||
-                      result ||
-                      (moving ? "移動中…" : "添付 " + count + "/4")}
-                  </small>
+                  <small>{error || result || "添付 " + count + "/4"}</small>
                   <button
                     type="button"
                     className="primary"

@@ -137,6 +137,7 @@ function App() {
   const [follow, setFollow] = state("game");
   const drafts = useDrafts(
     admin,
+    game,
     game || currentSection?.game || "",
     section || (follow === "game" && game ? latest(game)?.section : "") || "",
     warn,
@@ -400,8 +401,9 @@ function App() {
       setFollow(mode);
       const g = f.game || sections.find((s) => s.id == f.section)?.game || "";
       drafts.follow(
-        g,
+        f.game || "",
         mode === "section" || f.section ? f.section || "" : undefined,
+        g,
       );
     }
     view(null);
@@ -417,8 +419,10 @@ function App() {
     toggle(false);
   }
   function compose(post = {}, reply = false) {
+    if (reply && post.hasNext) return;
     view(null);
     editSpecial({
+      locked: reply || !!post.thread || post.replies > 0,
       game: post.game || "",
       section: post.section || "",
       long: !!post.long,
@@ -460,6 +464,7 @@ function App() {
       return;
     run(async () => {
       const data = new FormData();
+      if (draft.parent) data.set("parent", draft.parent.id);
       data.set("long", draft.long ? "1" : "0");
       for (const key of ["body", "game", "section", "thread"])
         data.set(key, draft[key] || "");
@@ -597,26 +602,35 @@ function App() {
     const count = size(draft);
     return (
       <fieldset disabled={busy} className="editor" {...fileDrop(attach)}>
-        <div className="row categories">
-          {gameSelect(draft)}
-          <select
-            aria-label="セクション"
-            value={draft.section || ""}
-            onChange={(e) => change({ section: e.target.value })}
-          >
-            <option value="">セクションなし</option>
-            {options(available(draft.game))}
-          </select>
-          <button
-            title="セクションを追加"
-            disabled={busy}
-            onClick={() =>
-              setManagement({ game: draft.game, fromEditor: true })
-            }
-          >
-            <Plus />
-          </button>
-        </div>
+        {draft.locked ? (
+          <div className="row fixed-target">
+            <Badge game={draft.game} />
+            <strong>{draft.game || "ゲームなし"}</strong>
+            <BookOpen />
+            <span>{secName(draft.section) || "セクションなし"}</span>
+          </div>
+        ) : (
+          <div className="row categories">
+            {gameSelect(draft)}
+            <select
+              aria-label="セクション"
+              value={draft.section || ""}
+              onChange={(e) => change({ section: e.target.value })}
+            >
+              <option value="">セクションなし</option>
+              {options(available(draft.game))}
+            </select>
+            <button
+              title="セクションを追加"
+              disabled={busy}
+              onClick={() =>
+                setManagement({ game: draft.game, fromEditor: true })
+              }
+            >
+              <Plus />
+            </button>
+          </div>
+        )}
         <GrowingInput
           disabled={busy}
           placeholder="ゲームの感想を記録…"
@@ -714,7 +728,7 @@ function App() {
       </fieldset>
     );
   };
-  const pendingDetail = useRef();
+
   function renderPost(
     post,
     inViewer = false,
@@ -739,22 +753,15 @@ function App() {
         key={post.id}
         id={context !== "feed" ? undefined : "entry-" + post.id}
         className={connected ? "linked" : ""}
-        onPointerDown={() => clearTimeout(pendingDetail.current)}
+
         onClick={(e) => {
           if (
             historyOnly ||
-            e.target.closest("a,button,.actions") ||
+            e.target.closest("a,button,.actions,p") ||
             !window.getSelection().isCollapsed
           )
             return;
-          if (e.target.closest("p")) {
-            const el = e.currentTarget;
-            if (e.detail <= 1)
-              pendingDetail.current = setTimeout(() => {
-                if (el.isConnected && window.getSelection().isCollapsed)
-                  detail();
-              }, 300);
-          } else detail();
+          detail();
         }}
         style={{ "--stripe": themeFor(post.game)?.color }}
         aria-label={post.game || "Trail Log"}
@@ -780,10 +787,12 @@ function App() {
             </button>
             {admin && (
               <>
-                <button onClick={() => compose(post, true)}>
-                  <Plus />
-                  続ける
-                </button>
+                {!post.hasNext && (
+                  <button onClick={() => compose(post, true)}>
+                    <Plus />
+                    続ける
+                  </button>
+                )}
                 <button title="編集" onClick={() => compose(post)}>
                   <PenLine />
                   編集
@@ -862,7 +871,7 @@ function App() {
               {post.replies}
             </button>
           )}
-          {admin && !historyOnly && (
+          {admin && !historyOnly && !post.hasNext && (
             <button title="続きを投稿" onClick={() => compose(post, true)}>
               <Plus />
             </button>
@@ -1424,6 +1433,7 @@ function App() {
       )}
       {zoom && (
         <Viewer
+          key={zoom.items[zoom.start].src || zoom.items[zoom.start].url}
           {...zoom}
           onClose={() => view(null)}
           renderPost={(post) => (

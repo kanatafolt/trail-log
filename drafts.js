@@ -1,9 +1,6 @@
 import { useState, useRef, useEffect } from "react";
-import { games } from "./shared";
 
 export const hasContent = (d) => !!(d?.body || d?.images.length);
-const key = "trail-log-destination";
-const routeKey = () => location.pathname + location.search;
 const blank = (game) => ({ game, images: [], body: "" });
 function openStore() {
   return new Promise((resolve, reject) => {
@@ -17,14 +14,16 @@ function openStore() {
       const db = request.result;
       const tx = db.transaction(["text", "images"]);
       const rows = tx.objectStore("text").getAll();
+      const pages = tx.objectStore("text").getAllKeys();
       const images = tx.objectStore("images").getAll();
       const keys = tx.objectStore("images").getAllKeys();
       tx.onabort = () => reject(tx.error);
       tx.oncomplete = () => {
         const drafts = new Map();
-        for (const row of rows.result) {
-          const blobs = images.result[keys.result.indexOf(row.game)] || [];
-          drafts.set(row.game, {
+        for (const [i, row] of rows.result.entries()) {
+          const page = pages.result[i];
+          const blobs = images.result[keys.result.indexOf(page)] || [];
+          drafts.set(page, {
             ...row,
             images: blobs.map((blob) => ({
               blob,
@@ -38,18 +37,17 @@ function openStore() {
   });
 }
 
-export function useDrafts(admin, defaultGame, defaultSection, warn) {
+export function useDrafts(admin, pageGame, defaultGame, defaultSection, warn) {
   const [ready, setReady] = useState(false);
-  const [target, setTarget] = useState(null);
   const [, refresh] = useState(0);
   const store = useRef({
     drafts: new Map(),
     pending: new Set(),
     pictures: new Set(),
   }).current;
-  const game = target ?? defaultGame;
-  const inline = store.drafts.get(game) ?? {
-    ...blank(game),
+  // The storage key is the browsed page. The destination is part of its draft.
+  const inline = store.drafts.get(pageGame) ?? {
+    ...blank(defaultGame),
     section: defaultSection,
   };
   const failed = () =>
@@ -95,10 +93,6 @@ export function useDrafts(admin, defaultGame, defaultSection, warn) {
         }
         store.db = db;
         store.drafts = drafts;
-        const saved = localStorage.getItem(key);
-        for (const g of ["", ...games])
-          if (saved === JSON.stringify([routeKey(), g]) && drafts.has(g))
-            setTarget(g);
       })
       .catch(failed)
       .finally(() => {
@@ -120,46 +114,25 @@ export function useDrafts(admin, defaultGame, defaultSection, warn) {
       document.removeEventListener("visibilitychange", hide);
     };
   }, []);
-  function save(d, immediate = false) {
-    const old = store.drafts.get(d.game);
-    store.drafts.set(d.game, d);
-    store.pending.add(d.game);
-    if (old?.images !== d.images) store.pictures.add(d.game);
+  function save(d, immediate = false, page = pageGame) {
+    const old = store.drafts.get(page);
+    store.drafts.set(page, d);
+    store.pending.add(page);
+    if (old?.images !== d.images) store.pictures.add(page);
     clearTimeout(store.timer);
     if (immediate || !hasContent(d)) flush();
     else store.timer = setTimeout(flush, 450);
     refresh((v) => v + 1);
   }
-  function follow(g, s) {
+  function follow(page, section, destination = page) {
     flush();
-    setTarget(null);
-    localStorage.removeItem(key);
-    const previous = store.drafts.get(g);
-    if (!hasContent(previous)) store.drafts.delete(g);
-    else if (s !== undefined) save({ ...previous, section: s });
+    const previous = store.drafts.get(page);
+    if (!hasContent(previous)) store.drafts.delete(page);
+    else if (section !== undefined)
+      save({ ...previous, game: destination, section }, false, page);
   }
   function change(patch) {
-    const dest = patch.game;
-    if (dest === undefined || dest === game) {
-      save({ ...inline, ...patch }, !!patch.images);
-      return;
-    }
-    const existing = store.drafts.get(dest);
-    if (hasContent(inline)) {
-      if (
-        hasContent(existing) &&
-        !confirm(
-          (dest || "ゲームなし") +
-            " に下書きがあります。現在の内容で上書きして移動しますか？",
-        )
-      )
-        return;
-      existing?.images.forEach((f) => URL.revokeObjectURL(f.url));
-      save({ ...inline, ...patch });
-      save(blank(game), true);
-    } else if (!existing) save({ ...blank(dest), section: "" });
-    setTarget(dest);
-    localStorage.setItem(key, JSON.stringify([routeKey(), dest]));
+    save({ ...inline, ...patch }, !("body" in patch));
   }
   return {
     inline,
@@ -167,10 +140,10 @@ export function useDrafts(admin, defaultGame, defaultSection, warn) {
     follow,
     change,
     removeSection(id) {
-      for (const row of store.drafts.values()) {
-        if (row.section == id) save({ ...row, section: "" });
+      for (const [page, row] of store.drafts) {
+        if (row.section == id) save({ ...row, section: "" }, false, page);
       }
     },
-    clear: () => save({ ...blank(game), section: inline.section }, true),
+    clear: () => save({ ...blank(inline.game), section: inline.section }, true),
   };
 }
