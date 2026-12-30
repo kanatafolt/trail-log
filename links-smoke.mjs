@@ -25,7 +25,13 @@ try {
     r.fulfill({ path: "favicon.svg", contentType: "image/svg+xml" }),
   );
   await p.route("**/api/youtube/*", (r) =>
-    r.fulfill({ json: { title: "ゲーム紹介映像", author: "公式チャンネル" } }),
+    r.fulfill({ json: { title: "", author: "" } }),
+  );
+  await p.route("https://www.youtube.com/oembed**", (r) =>
+    r.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { title: "ゲーム紹介映像", author_name: "公式チャンネル" },
+    }),
   );
   await p.goto("http://localhost:5173/trail-log/?game=genshin", {
     timeout: 50000,

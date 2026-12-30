@@ -12,6 +12,37 @@ function readablePath(url) {
   }
 }
 
+async function loadVideo(base, id, signal) {
+  try {
+    const res = await fetch(base + "/youtube/" + id, { signal });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.title) return data;
+    }
+  } catch {
+    // The cached Worker result may not be available.
+  }
+  if (signal.aborted) return {};
+  // YouTube sometimes limits requests from shared server addresses.
+  try {
+    const endpoint = new URL("https://www.youtube.com/oembed");
+    endpoint.searchParams.set("url", "https://www.youtube.com/watch?v=" + id);
+    endpoint.searchParams.set("format", "json");
+    const res = await fetch(endpoint, {
+      signal,
+      referrerPolicy: "no-referrer",
+      credentials: "omit",
+    });
+    if (res.ok) {
+      const { title, author_name } = await res.json();
+      return { title, author: author_name };
+    }
+  } catch {
+    // Keep the thumbnail and destination if metadata isn't accessible.
+  }
+  return {};
+}
+
 function LinkCard({ url, base }) {
   const id = youtubeId(url);
   const ref = useRef(null);
@@ -24,14 +55,9 @@ function LinkCard({ url, base }) {
       ([entry]) => {
         if (!entry.isIntersecting) return;
         observer.disconnect();
-        fetch(base + "/youtube/" + id, { signal: controller.signal })
-          .then((response) => (response.ok ? response.json() : {}))
-          .then((data) => {
-            if (!controller.signal.aborted) setVideo(data);
-          })
-          .catch(() => {
-            /* A thumbnail and direct link still work without metadata. */
-          });
+        loadVideo(base, id, controller.signal).then((data) => {
+          if (!controller.signal.aborted) setVideo(data);
+        });
       },
       { rootMargin: "200px" },
     );

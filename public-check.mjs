@@ -83,6 +83,39 @@ try {
   }
   if (broken.length) console.log("::error::" + broken.join(" | "));
   assert.deepEqual(broken, []);
+  // Browser-only fixture. Never create a post in the published feed.
+  const link = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+  await page.route(
+    (url) =>
+      url.origin === new URL(posts.url()).origin && url.pathname === "/posts",
+    (route) =>
+      route.fulfill({
+        json: {
+          posts: [
+            {
+              id: 1,
+              body: link,
+              game: "",
+              section: null,
+              images: [],
+              created: Date.now(),
+            },
+          ],
+          more: false,
+        },
+        headers: { "Access-Control-Allow-Origin": "*" },
+      }),
+  );
+  await page.goto("https://kanatafolt.github.io/trail-log/");
+  const card = page.locator(".youtube.link-card");
+  await card.waitFor();
+  assert.equal(await card.getAttribute("href"), link);
+  await card.scrollIntoViewIfNeeded();
+  await card
+    .locator(".link-info span")
+    .waitFor({ timeout: 8000 })
+    .catch(() => {});
+  console.log("Video preview:", await card.locator("strong").innerText());
 } finally {
   await b.close();
 }
