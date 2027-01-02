@@ -70,14 +70,17 @@ try {
       button.locator("img"),
       page.locator(".key-art img"),
     ]) {
-      const ok = await locator.evaluate(async (img) => {
-        try {
-          await img.decode();
-          return img.naturalWidth > 0;
-        } catch {
-          return false;
-        }
-      });
+      // An external banner may retry without CORS after the first request.
+      const ok = await page
+        .waitForFunction(
+          (img) => img.complete && img.naturalWidth > 0,
+          await locator.elementHandle(),
+          { timeout: 15000 },
+        )
+        .then(
+          () => true,
+          () => false,
+        );
       if (!ok) broken.push(title + " " + (await locator.getAttribute("src")));
     }
   }

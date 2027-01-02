@@ -4,18 +4,18 @@ import React, { useRef, useEffect } from "react";
 let queue = Promise.resolve();
 let resizer;
 
-async function downsample(image, width, height, scale) {
+async function downsample(image, width, height, scale, positionY) {
   if (!resizer) {
     const { default: pica } = await import("pica");
     resizer = pica({ concurrency: 2 });
   }
-  // Match object-fit: cover, centered, without sampling the discarded margins.
+  // Match object-fit: cover without sampling the discarded margins.
   const w = Math.round(width / scale),
     h = Math.round(height / scale);
   const crop = await createImageBitmap(
     image,
     Math.round((image.naturalWidth - w) / 2),
-    Math.round((image.naturalHeight - h) / 2),
+    Math.round((image.naturalHeight - h) * positionY),
     w,
     h,
   );
@@ -29,7 +29,15 @@ async function downsample(image, width, height, scale) {
   }
 }
 
-export function PostThumbnail({ src, alt }) {
+export function CoverImage({
+  src,
+  alt,
+  positionY = 0.5,
+  loading = "lazy",
+  onError,
+  onLoad,
+  referrerPolicy,
+}) {
   const original = useRef(null);
   const surface = useRef(null);
   useEffect(() => {
@@ -71,7 +79,13 @@ export function PostThumbnail({ src, alt }) {
         queue = queue
           .then(async () => {
             if (job !== revision) return;
-            const output = await downsample(image, width, height, scale);
+            const output = await downsample(
+              image,
+              width,
+              height,
+              scale,
+              positionY,
+            );
             if (job !== revision) return;
             canvas.width = width;
             canvas.height = height;
@@ -103,7 +117,7 @@ export function PostThumbnail({ src, alt }) {
       image.removeEventListener("load", schedule);
       reset();
     };
-  }, [src]);
+  }, [src, positionY]);
   return (
     <>
       <img
@@ -115,9 +129,11 @@ export function PostThumbnail({ src, alt }) {
           if (image.crossOrigin) {
             image.removeAttribute("crossorigin");
             image.src = src;
-          }
+          } else onError?.(event);
         }}
-        loading="lazy"
+        loading={loading}
+        onLoad={onLoad}
+        referrerPolicy={referrerPolicy}
         decoding="async"
         src={src}
         alt={alt}

@@ -11,11 +11,13 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   let sample;
-  await page.route("https://**", (r) => r.abort());
+  await page.route(/^https:/, (r) => r.abort());
   await page.route("**/api/**", (r) => {
     const path = new URL(r.request().url()).pathname;
     if (path.startsWith("/api/media/"))
       return r.fulfill({ body: sample, contentType: "image/webp" });
+    if (sample && path === "/api/headers")
+      return r.fulfill({ json: [{ game: "", image: "headers/sample.webp" }] });
     const post = {
       body: "",
       created: Date.now(),
@@ -82,13 +84,25 @@ try {
         c.height === Math.round(r.height * devicePixelRatio)
       );
     }, selector);
+  await check(".key-art");
   await check(".timeline .photo");
+  const stripe = await page.locator(".key-art canvas").evaluate((c) => {
+    const pixels = c.getContext("2d").getImageData(25, 12, 680, 24).data;
+    return pixels.every((value, i) =>
+      i % 4 === 3 ? value === 255 : value > 100 && value < 165,
+    );
+  });
+  assert(
+    stripe,
+    "Header should preserve the 38% crop and smooth the fine stripes",
+  );
   await photo.click();
   const zoom = page.locator(".stage img");
   await zoom.evaluate((e) => e.decode());
   assert.equal(await zoom.evaluate((e) => e.naturalWidth), 1920);
   await page.locator(".dismiss").click();
   await page.setViewportSize({ width: 390, height: 850 });
+  await check(".key-art");
   await check(".timeline .photo");
   await page.locator(".switch button").last().click();
   await check(".gallery .photo");
@@ -98,6 +112,7 @@ try {
   await page.addStyleTag({
     content: ".timeline .photo {width:704px;height:396px;aspect-ratio:auto}",
   });
+  await check(".key-art");
   await check(".timeline .photo");
   const variation = await surface.evaluate((el) => {
     const data = el.getContext("2d").getImageData(18, 20, 668, 50).data;
@@ -143,6 +158,27 @@ try {
       .locator("#comparison")
       .screenshot({ path: process.env.COMPARISON });
   }
+  // External hosts can deny canvas access while still permitting display.
+  await page.route(/^https:/, (r) =>
+    r.fulfill({
+      headers: { "Access-Control-Allow-Origin": "https://example.org" },
+      body: sample,
+      contentType: "image/webp",
+    }),
+  );
+  await page.locator("aside button:has(img)").first().click();
+  await page.waitForFunction(() => {
+    const img = document.querySelector(".key-art img");
+    return (
+      img &&
+      img.src.startsWith("https:") &&
+      !img.crossOrigin &&
+      img.naturalWidth === 1920
+    );
+  });
+  assert(await page.locator(".key-art canvas").isHidden());
+  assert.deepEqual(errors, []);
+  console.log("External banner fallback OK");
 } finally {
   await browser.close();
 }

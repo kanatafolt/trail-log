@@ -1,4 +1,4 @@
-import { PostThumbnail } from "./post-thumbnail";
+import { CoverImage } from "./cover-image";
 import { PostBody } from "./post-body";
 import { useDrafts, hasContent } from "./drafts";
 import { ThreadContext, SectionHandle } from "./threads";
@@ -636,7 +636,7 @@ function App() {
         });
       }}
     >
-      <PostThumbnail src={media(post.images[i])} alt={"投稿画像 " + (i + 1)} />
+      <CoverImage src={media(post.images[i])} alt={"投稿画像 " + (i + 1)} />
     </button>
   );
   const gameSelect = (draft) => (

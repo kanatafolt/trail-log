@@ -241,7 +241,7 @@ textarea {
   isolation: isolate;
   background: #53439a;
 }
-.banner canvas,
+.banner > canvas,
 .banner:after {
   position: absolute;
   inset: 0;
@@ -941,6 +941,7 @@ html {
   grid-row: span 2;
   grid-column: auto;
 }
+.key-art canvas,
 .photo canvas {
   position: absolute;
   inset: 0;
@@ -948,6 +949,7 @@ html {
   height: 100%;
   pointer-events: none;
 }
+.key-art > span:has(canvas:not([hidden])) img,
 .photo:has(canvas:not([hidden])) img {
   opacity: 0;
 }
@@ -1371,9 +1373,11 @@ dialog.dragging .panel {
 html {
   overflow-anchor: none;
 }
-.key-art .incoming {
+.key-art > span {
   position: absolute;
   inset: 0;
+}
+.key-art .incoming {
   opacity: 0;
 }
 .key-art .loaded {

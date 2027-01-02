@@ -87,7 +87,7 @@ try {
     await p.locator("dialog input:checked").first().click();
     assert.equal((await (await disabled).json()).enabled, 0);
   }
-  await p.locator(".hero canvas").waitFor({ state: "attached" });
+  await p.locator(".hero .banner:not(.key-art) > canvas").waitFor({ state: "attached" });
   await p.locator("dialog input[type=checkbox]").first().click();
   await p.waitForFunction(
     () => document.querySelector(".hero img")?.naturalWidth > 0,

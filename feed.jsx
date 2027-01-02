@@ -1,3 +1,4 @@
+import { CoverImage } from "./cover-image";
 import React, {
   useEffect,
   useEffectEvent,
@@ -13,6 +14,7 @@ export function Banner({ images, game }) {
     () => images[Math.floor(Math.random() * images.length)],
   );
   const [incoming, setIncoming] = useState(null);
+  const [loaded, setLoaded] = useState(false);
   const rotate = useEffectEvent(() => {
     if (incoming) return;
     const options = images.filter((src) => src !== current);
@@ -25,26 +27,36 @@ export function Banner({ images, game }) {
   }, [images]);
   return (
     <div className="banner key-art">
-      <img
-        key={current}
-        src={current}
-        referrerPolicy="no-referrer"
-        alt={(game || "すべての投稿") + " キービジュアル"}
-      />
-      {incoming && (
-        <img
-          key={incoming}
-          className="incoming"
-          src={incoming}
-          alt=""
-          onError={() => setIncoming(null)}
-          onLoad={(e) => e.currentTarget.classList.add("loaded")}
-          onAnimationEnd={() => {
-            setCurrent(incoming);
-            setIncoming(null);
-          }}
-        />
-      )}
+      {[current, incoming].filter(Boolean).map((src) => {
+        const next = src === incoming;
+        return (
+          <span
+            key={src}
+            className={
+              next ? (loaded ? "incoming loaded" : "incoming") : undefined
+            }
+            onAnimationEnd={
+              next
+                ? () => {
+                    setCurrent(src);
+                    setIncoming(null);
+                    setLoaded(false);
+                  }
+                : undefined
+            }
+          >
+            <CoverImage
+              src={src}
+              positionY={0.38}
+              loading="eager"
+              referrerPolicy="no-referrer"
+              alt={next ? "" : (game || "すべての投稿") + " キービジュアル"}
+              onLoad={next ? () => setLoaded(true) : undefined}
+              onError={next ? () => setIncoming(null) : undefined}
+            />
+          </span>
+        );
+      })}
     </div>
   );
 }
